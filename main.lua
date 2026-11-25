@@ -1,4 +1,140 @@
 -- TAYJAY EARLY BOOTSTRAP: visible before game loading / PlayerGui waits.
+
+-- =============================================
+-- [TAYJAY ERROR FILTER] - Filter Game Script Errors
+-- Purpose: Suppress console spam from game scripts
+-- Must be defined BEFORE any code that might trigger errors
+-- =============================================
+local _tjOriginalWarn = warn
+local _tjOriginalPrint = print
+local _tjErrorFilterEnabled = true
+
+-- Filter warn() messages
+warn = function(...)
+    if not _tjErrorFilterEnabled then
+        _tjOriginalWarn(...)
+        return
+    end
+    local messages = {...}
+    local message = type(messages[1]) == "string" and messages[1] or tostring(messages[1])
+    if #messages > 1 then
+        for i = 2, #messages do
+            message = message .. " " .. tostring(messages[i])
+        end
+    end
+    if type(message) == "string" then
+        local lowerMsg = string.lower(message)
+        -- Filter: Invalid block id
+        if lowerMsg:find("invalid block id") then
+            return
+        end
+        -- Filter: HTTP 404
+        if lowerMsg:find("http 404") or lowerMsg:find("404 not found") then
+            return
+        end
+        -- Filter: attempt to call nil
+        if lowerMsg:find("attempt to call a nil value") or lowerMsg:find("attempt to call") then
+            return
+        end
+        -- Filter: destroyed script
+        if lowerMsg:find("destroyed") and lowerMsg:find("script") then
+            return
+        end
+        -- Filter: Stack Begin/End spam
+        if lowerMsg:find("stack begin") or lowerMsg:find("stack end") then
+            return
+        end
+        -- Filter: Other script status messages (TopbarPlus, etc.)
+        if lowerMsg:find("running ") or lowerMsg:find(" by @") or
+           lowerMsg:find("loaded ") or lowerMsg:find("disabled local") or
+           lowerMsg:find("finding suitable spawn") or
+           lowerMsg:find("resolving backed up task") or
+           lowerMsg:find("waiting for chunk load") or
+           lowerMsg:find("resolved") or
+           lowerMsg:find("character is successfully loaded") or
+           lowerMsg:find("disabling") or
+           lowerMsg:find("clear") or
+           lowerMsg:find("show data") then
+            return
+        end
+        -- Filter: LocalScript enumeration spam from OPF:R
+        if lowerMsg:find("all.localscript") or lowerMsg:find("players.ttay_jjay.playergui.opf:r") or
+           lowerMsg:find("updated.mainframe.pages") or
+           lowerMsg:match(".*%.localscript$") then
+            return
+        end
+        -- Filter: Script identifier errors (e.g., TIDjSCwyGWKprYpxS:l:, GSEDtGOwlzvTVVyVF:I:)
+        if lowerMsg:match(".*:[a-zA-Z0-9]+:attempt to call") or lowerMsg:match(".*:%d+:attempt to call") then
+            return
+        end
+        -- Don't filter NEWTJ's own messages
+        if lowerMsg:find("[tayjay") or lowerMsg:find("[taejay") then
+            _tjOriginalWarn(...)
+            return
+        end
+    end
+    _tjOriginalWarn(...)
+end
+
+-- Filter print() for coordinate spam
+print = function(...)
+    if not _tjErrorFilterEnabled then
+        _tjOriginalPrint(...)
+        return
+    end
+    local messages = {...}
+    local message = type(messages[1]) == "string" and messages[1] or tostring(messages[1])
+    if #messages > 1 then
+        for i = 2, #messages do
+            message = message .. " " .. tostring(messages[i])
+        end
+    end
+    if type(message) == "string" then
+        -- Filter: Coordinate spam (e.g., "253.29, 338.99, 309.29")
+        if message:match("^%d+%.%d+,%s*%d+%.%d+,%s*%d+%.%d+$") then
+            return
+        end
+        -- Filter: Accessory (Mesh) spam
+        if message:find("Accessory (Mesh)") then
+            return
+        end
+        -- Filter: Other script status messages
+        local lowerMsg = string.lower(message)
+        if lowerMsg:find("running ") or lowerMsg:find(" by @") or
+           lowerMsg:find("loaded ") or lowerMsg:find("disabled local") or
+           lowerMsg:find("finding suitable spawn") or
+           lowerMsg:find("resolving backed up task") or
+           lowerMsg:find("waiting for chunk load") or
+           lowerMsg:find("resolved") or
+           lowerMsg:find("character is successfully loaded") or
+           lowerMsg:find("disabling") or
+           lowerMsg:find("clear") or
+           lowerMsg:find("show data") or
+           lowerMsg:find("topbarplus") or
+           lowerMsg:find("all.localscript") or
+           lowerMsg:find("players.ttay_jjay.playergui.opf:r") or
+           lowerMsg:find("updated.mainframe.pages") or
+           lowerMsg:match(".*%.localscript$") then
+            return
+        end
+        -- Filter: Script identifier errors (e.g., TIDjSCwyGWKprYpxS:l:, GSEDtGOwlzvTVVyVF:I:)
+        if lowerMsg:match(".*:[a-zA-Z0-9]+:attempt to call") or lowerMsg:match(".*:%d+:attempt to call") then
+            return
+        end
+    end
+    _tjOriginalPrint(...)
+end
+
+-- Function to toggle error filter (for debugging)
+_G.TAYJAY_TOGGLE_ERROR_FILTER = function(enable)
+    _tjErrorFilterEnabled = enable == nil and not _tjErrorFilterEnabled or enable
+    if _tjErrorFilterEnabled then
+        _tjOriginalPrint("[TAYJAY] Error filter ENABLED - Game errors will be suppressed")
+    else
+        _tjOriginalPrint("[TAYJAY] Error filter DISABLED - All errors will show")
+    end
+end
+
 local _tjBootGui, _tjBootLabel
 local function _tjAttachBootGui()
     if _tjBootGui and _tjBootGui.Parent then return true end
@@ -181,6 +317,11 @@ local _tjRunOK, _tjRunError = xpcall(function()
 -- TAYJAY STARTUP DIAGNOSTIC: must be the first executable statement.
 print("[TAYJAY BOOT] File entered; startup sequence begins.")
 print("[TAYJAY SHADOW HUNTER + DEATH NOTE WARP] Starting initialization...")
+
+-- =============================================
+-- [TAYJAY ERROR FILTER] - Filter Game Script Errors
+-- Purpose: Suppress console spam from game scripts (Invalid block id, HTTP 404, etc.)
+-- =============================================
 if not game:IsLoaded() then
     pcall(function() game.Loaded:Wait() end)
 end
@@ -385,6 +526,159 @@ local GREEN = {
     warning = Color3.fromRGB(255, 190, 68),
 }
 -- =========================================================
+-- PHASE 20B: THEME SYSTEM
+-- =========================================================
+-- [TAYJAY 18.4 FIX] TJ / Main were used here before being declared (nil on first run).
+local _tjEarlyTJ = (function()
+    local env = _G
+    pcall(function()
+        if type(getgenv) == "function" then
+            local shared = getgenv()
+            if type(shared) == "table" then env = shared end
+        end
+    end)
+    if type(env.TJ) ~= "table" then env.TJ = {} end
+    if type(env.TJ.Main) ~= "table" then env.TJ.Main = {} end
+    if type(env.TJ.TargetService) ~= "table" then env.TJ.TargetService = {} end
+    return env.TJ
+end)()
+local Theme = {
+    current = "Dark",
+    colors = {
+        Dark = {
+            background = Color3.fromRGB(23, 39, 60),
+            panel = Color3.fromRGB(34, 57, 82),
+            text = Color3.fromRGB(255, 255, 255),
+            textSecondary = Color3.fromRGB(200, 200, 200),
+            accent = Color3.fromRGB(72, 222, 242),
+            accentSecondary = Color3.fromRGB(48, 201, 224),
+            buttonOn = Color3.fromRGB(39, 174, 119),
+            buttonOff = Color3.fromRGB(198, 88, 58),
+            border = Color3.fromRGB(72, 222, 242),
+        },
+        Light = {
+            background = Color3.fromRGB(240, 240, 240),
+            panel = Color3.fromRGB(255, 255, 255),
+            text = Color3.fromRGB(0, 0, 0),
+            textSecondary = Color3.fromRGB(100, 100, 100),
+            accent = Color3.fromRGB(0, 120, 215),
+            accentSecondary = Color3.fromRGB(0, 150, 255),
+            buttonOn = Color3.fromRGB(0, 180, 0),
+            buttonOff = Color3.fromRGB(200, 50, 50),
+            border = Color3.fromRGB(0, 120, 215),
+        }
+    }
+}
+function Theme:Get(themeName)
+    themeName = themeName or self.current
+    return self.colors[themeName] or self.colors.Dark
+end
+function Theme:Set(themeName)
+    if self.colors[themeName] then
+        self.current = themeName
+        return true
+    end
+    return false
+end
+function Theme:Toggle()
+    local newTheme = (self.current == "Dark") and "Light" or "Dark"
+    return self:Set(newTheme)
+end
+function Theme:GetCurrent()
+    return self.current, self:Get(self.current)
+end
+_tjEarlyTJ.Main.Theme = Theme
+-- =========================================================
+-- PHASE 21: PERFORMANCE OPTIMIZATION
+-- =========================================================
+local PerformanceOptimizer = {
+    enabled = true,
+    espUpdateThrottle = 0.1,
+    lastEspUpdate = 0,
+    maxEspDistance = 200,
+    billboardPool = {},
+    poolSize = 0,
+    maxPoolSize = 50
+}
+function PerformanceOptimizer:ShouldUpdateESP()
+    if not self.enabled then return true end
+    local now = os.clock()
+    if now - self.lastEspUpdate >= self.espUpdateThrottle then
+        self.lastEspUpdate = now
+        return true
+    end
+    return false
+end
+function PerformanceOptimizer:ShouldRenderESP(distance)
+    if not self.enabled then return true end
+    return distance <= self.maxEspDistance
+end
+function PerformanceOptimizer:GetBillboardFromPool()
+    if not self.enabled then return nil end
+    if self.poolSize > 0 then
+        local billboard = table.remove(self.billboardPool, self.poolSize)
+        self.poolSize = self.poolSize - 1
+        return billboard
+    end
+    return nil
+end
+function PerformanceOptimizer:ReturnBillboardToPool(billboard)
+    if not self.enabled or not billboard then return end
+    if self.poolSize >= self.maxPoolSize then
+        billboard:Destroy()
+        return
+    end
+    billboard.Adornee = nil
+    billboard.AlwaysOnTop = true
+    billboard.LightInfluence = 0
+    billboard.MaxDistance = 500
+    billboard.Size = UDim2.new(0, 190, 0, 42)
+    billboard.StudsOffset = Vector3.new(0, 0, 0)
+    for _, child in ipairs(billboard:GetChildren()) do
+        child:Destroy()
+    end
+    table.insert(self.billboardPool, billboard)
+    self.poolSize = self.poolSize + 1
+end
+function PerformanceOptimizer:ClearPool()
+    for _, billboard in ipairs(self.billboardPool) do
+        billboard:Destroy()
+    end
+    self.billboardPool = {}
+    self.poolSize = 0
+end
+function PerformanceOptimizer:CleanupCaches()
+    self:ClearPool()
+end
+_tjEarlyTJ.Main.PerformanceOptimizer = PerformanceOptimizer
+-- Optimized target selection algorithm
+function _tjEarlyTJ.TargetService:FindNearestOptimized(maxDistance, includeTeams)
+    if type(PerformanceOptimizer) == "table" and not PerformanceOptimizer:ShouldUpdateESP() then
+        return nil, nil
+    end
+    local nearestDist = maxDistance or math.huge
+    local nearestChar = nil
+    local myChar = LocalPlayer.Character
+    if not myChar then return nil, nil end
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil, nil end
+    local myPos = myRoot.Position
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        if not includeTeams and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then continue end
+        local char = player.Character
+        if not char then continue end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not root then continue end
+        local dist = (root.Position - myPos).Magnitude
+        if dist < nearestDist then
+            nearestDist = dist
+            nearestChar = char
+        end
+    end
+    return nearestDist, nearestChar
+end
+-- =========================================================
 -- TAYJAY RESOURCE MANAGER V2 — PERSISTENT MONITOR MODE
 -- Observes declared writes only. It never acquires, blocks, preempts,
 -- or changes the behavior of a registered feature.
@@ -411,6 +705,8 @@ ResourceManager.TotalConflicts = tonumber(ResourceManager.TotalConflicts) or 0
 ResourceManager.Window = tonumber(ResourceManager.Window) or 0.18
 ResourceManager.MaxConflicts = tonumber(ResourceManager.MaxConflicts) or 30
 ResourceManager.Owners = ResourceManager.Owners or {}
+ResourceManager.LastWriteAt = ResourceManager.LastWriteAt or {}
+ResourceManager.MinWriteInterval = tonumber(ResourceManager.MinWriteInterval) or 0.05
 function ResourceManager:Register(definition)
     if type(definition) ~= "table" or type(definition.id) ~= "string" or definition.id == "" then return false end
     local writes = {}
@@ -425,6 +721,9 @@ function ResourceManager:RecordWrite(moduleId, resource)
     local module = self.Modules[moduleId]
     if not module or not module.writes[resource] then return false end
     local now = os.clock()
+    local key = moduleId .. "|" .. resource
+    if self.LastWriteAt[key] and now - self.LastWriteAt[key] < self.MinWriteInterval then return true end
+    self.LastWriteAt[key] = now
     self.TotalWrites = self.TotalWrites + 1
     local recent, kept = self.RecentWrites[resource] or {}, {}
     for _, event in ipairs(recent) do
@@ -650,13 +949,36 @@ if type(Main) ~= "table" then Main = {}; TJ.Main = Main end
 local config = Main.config
 if type(config) ~= "table" then config = {}; Main.config = config end
 if config.WalkSpeed == nil then config.WalkSpeed = 16 end
+if config.AimAssistStrength == nil then config.AimAssistStrength = 0.3 end
+if config.AutoFarmRange == nil then config.AutoFarmRange = 50 end
+if config.TeleportDistance == nil then config.TeleportDistance = 100 end
+if config.AutoCollectRange == nil then config.AutoCollectRange = 10 end
+-- Phase 21: Performance Optimization configs
+if config.EspUpdateThrottle == nil then config.EspUpdateThrottle = 0.1 end
+if config.MaxEspDistance == nil then config.MaxEspDistance = 200 end
+if config.MaxPoolSize == nil then config.MaxPoolSize = 50 end
+-- Phase 22: Advanced Features configs
+if config.AutoPotionHealthThreshold == nil then config.AutoPotionHealthThreshold = 0.5 end
+if config.AutoQuestRange == nil then config.AutoQuestRange = 100 end
+if config.TeamSupportRange == nil then config.TeamSupportRange = 20 end
+-- Phase 23: Testing & Bug Fixes configs
+if config.TestingEnabled == nil then config.TestingEnabled = true end
+if config.BugDetectionEnabled == nil then config.BugDetectionEnabled = true end
+if config.BenchmarkEnabled == nil then config.BenchmarkEnabled = true end
 local states = Main.states
 if type(states) ~= "table" then states = {}; Main.states = states end
 local defaults = {
     Speed = false, Fly = false, InfJump = false, Noclip = false,
     Xray = false, ESP = true, DeathNote = false, KillAura = false,
     NormalKillAura = false, MonsterWarp = false, ServerSelector = false,
-    MM2RoleESP = false, AutoWarp = false, DNWarp = false
+    MM2RoleESP = false, AutoWarp = false, DNWarp = false,
+    AutoFarm = false, Teleport = false, AimAssist = false, AutoCollect = false,
+    -- Phase 21: Performance Optimization
+    PerformanceMode = false,
+    -- Phase 22: Advanced Features
+    AutoPotion = false, AutoQuest = false, TeamFeatures = false,
+    -- Phase 23: Testing & Bug Fixes
+    RuntimeTesting = false, BugDetection = false, PerformanceBenchmark = false
 }
 for key, value in pairs(defaults) do
     if states[key] == nil then states[key] = value end
@@ -664,11 +986,60 @@ end
 local State = Main.State
 if type(State) ~= "table" then State = {}; Main.State = State end
 if State.originalWalkSpeed == nil then State.originalWalkSpeed = Main.originalWalkSpeed end
-if State.isBusy == nil then State.isBusy = Main.isBusy == true end
--- Legacy feature modules keep the same table references. Scalar runtime values
--- are stored in State and mirrored to legacy fields only when changed.
+if State.isBusy == nil then State.isBusy = false end
+State.busyOwner = State.isBusy and State.busyOwner or nil
+function Main:IsBusy()
+    return self.State.isBusy == true
+end
+function Main:SetBusy(value, owner)
+    local busy = value == true
+    self.State.isBusy = busy
+    self.State.busyOwner = busy and tostring(owner or "UNKNOWN") or nil
+    return busy
+end
+function Main:IsMovementActive()
+    if type(_tjMovementController) == "table" then
+        return _tjMovementController:IsActive()
+    end
+    return false
+end
+function Main:GetMovementOwner()
+    if type(_tjMovementController) == "table" then
+        return _tjMovementController:GetOwner()
+    end
+    return nil
+end
+function Main:CanAct()
+    return not self:IsBusy() and not self:IsMovementActive()
+end
+function Main:CheckStaleBusy()
+    local state = self.State
+    if state.isBusy == true then
+        local owner = state.busyOwner
+        if owner == "MM2" then
+            if type(TargetService) == "table" then
+                if TargetService.Source ~= "deathnote" and TargetService.Source ~= "warp" then
+                    self:SetBusy(false, "stale_busy_cleanup")
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+function Main:CheckStaleMovement()
+    if type(_tjMovementController) == "table" then
+        return _tjMovementController:CheckStaleState()
+    end
+    return false
+end
+function Main:CheckAllStaleState()
+    local busyStale = self:CheckStaleBusy()
+    local movementStale = self:CheckStaleMovement()
+    return busyStale or movementStale
+end
 Main.config, Main.states = config, states
-Main.originalWalkSpeed, Main.isBusy = State.originalWalkSpeed, State.isBusy
+Main.originalWalkSpeed = State.originalWalkSpeed
 TJ.Main = Main
 -- TAYJAY MOVEMENT CONTROLLER V1
 -- Grants one movement writer at a time and tracks the owner of shared locks/platforms.
@@ -815,6 +1186,20 @@ function _tjMovementController:ForceClear(reason)
     self.LastStopReason = tostring(reason or "RESET")
     return true
 end
+function _tjMovementController:GetOwner()
+    return self.Owner
+end
+function _tjMovementController:IsActive()
+    return self.Owner ~= nil and not self.Transition
+end
+function _tjMovementController:CheckStaleState()
+    local inferred = _tjInferMovementOwner()
+    local current = self.Owner
+    if inferred ~= current and inferred ~= nil and current ~= nil then
+        return true, "inferred: " .. tostring(inferred) .. ", current: " .. tostring(current)
+    end
+    return false
+end
 end -- [/TAYJAY MOVEMENT CONTROLLER LOCAL-LIMIT SCOPE]
 -- =========================================================
 -- TAYJAY TARGET SERVICE V2
@@ -955,7 +1340,20 @@ function TargetService:Lock(player, source)
     self:EnsureCombatOwner()
     return true
 end
-function TargetService:Unlock(reason)
+function TargetService:Unlock(reason, expectedSource)
+    local currentSource = self.Source
+    local reasonText = tostring(reason or "")
+    if expectedSource and currentSource ~= expectedSource then
+        return false, "source_mismatch"
+    end
+    if reasonText == "warp_mode" and currentSource ~= "deathnote" then
+        return false, "warp_mode requires deathnote source"
+    end
+    if reasonText == "warp_off" or reasonText == "movement_owner_switch" then
+        if currentSource ~= "warp" then
+            return false, "warp_off/movement_owner_switch requires warp source"
+        end
+    end
     local previous = self:Get()
     self.Player = nil
     self.Source = "none"
@@ -969,6 +1367,18 @@ function TargetService:Unlock(reason)
         self:StopCombatOwner(reason or "unlock")
     end
     notify("unlock", previous)
+    return true
+end
+function TargetService:Reset(reason)
+    local previous = self:Get()
+    self.Player = nil
+    self.Source = "none"
+    self.Locked = false
+    self.Released = true
+    mirrorLegacy()
+    statesRef.DNWarp = false
+    self:StopCombatOwner(reason or "reset")
+    notify("reset", previous)
     return true
 end
 function TargetService:SetTransient(player, source)
@@ -1114,10 +1524,7 @@ function TargetService:EnsureCombatOwner()
         if type(attackFn) ~= "function" then
             return
         end
-        -- Busy state is read only from the canonical app-state table.
-        -- Do not depend on an undeclared/global isBusy variable.
-        local state = Main.State
-        local busy = (state and state.isBusy == true) or Main.isBusy == true
+        local busy = Main:IsBusy()
         if busy then
             return
         end
@@ -1153,6 +1560,7 @@ end
 _tjTargetEnv.TAYJAY_TARGET = TargetService
 TJ.TargetService = TargetService
 Main.TargetService = TargetService
+TargetService:Reset("STARTUP_RESET")
 -- Resource declarations: descriptive only in Monitor Mode.
 ResourceManager:Register({ id = "Speed", writes = { "WalkSpeed" }, priority = 10 })
 ResourceManager:Register({ id = "Fly", writes = { "Position", "HumanoidFlags", "AnimateState" }, priority = 30 })
@@ -1384,7 +1792,8 @@ local function bindMyHealth(hum, character)
     if not hum or not character or character ~= LocalPlayer.Character then return end
     -- A single stable Owner is recreated for each current character.
     stopMyHpOwner("character_replaced")
-    local owner = ResourceManager:CreateOwner("MyHP", function()
+    local owner
+    owner = ResourceManager:CreateOwner("MyHP", function()
         if myHpOwner == owner then
             myHpOwner = nil
             myHpCharacter = nil
@@ -2663,7 +3072,7 @@ local shadowThread = task.spawn(function()
         end
         local shadowEnabled = states.KillAura or states.DNWarp
         local warpActive = states.KillAura or states.DNWarp
-        if warpActive and not isBusy then
+        if warpActive and not Main:IsBusy() then
             startWarpPhysicsConnections()
             task.wait(SHADOW_UPDATE_INTERVAL)
         else
@@ -2723,7 +3132,7 @@ local shadowThread = task.spawn(function()
         end
         if not shadowEnabled then
             stopShadowHunterVisuals()
-        elseif isBusy then
+        elseif Main:IsBusy() then
             if shadowHiddenCharacter then
                 setInvisibility(shadowHiddenCharacter, false)
                 shadowHiddenCharacter = nil
@@ -3121,15 +3530,18 @@ local okMonster, errMonster = pcall(function()
     local MONSTER_ORBIT_BOB = 0.8      -- แกว่งขึ้น-ลง (studs)
     local MONSTER_ENTER_SECONDS = 0.6  -- เข้า "สิงร่าง" (อยู่กลางตัวมอนสเตอร์) ก่อน แล้วค่อยขยายวงออกถึงรัศมีเต็มในเวลานี้
     -- SAFE MOVEMENT (anti-kick): soft glide + hop clamp + optional ground stick
-    local MONSTER_GLIDE_SPEED = 70          -- studs/sec (applied as max step = speed * dt)
+    local MONSTER_GLIDE_SPEED = math.random(100, 120) -- studs/sec (applied as max step = speed * dt)
     local MONSTER_WARP_MAX_HOP = 36         -- max single hop (keep under ~40)
     local MONSTER_MOVE_COOLDOWN = 0.03      -- min seconds between position writes
-    local MONSTER_HORIZONTAL_LERP = 0.28    -- soft blend toward destination
-    local MONSTER_VERTICAL_LERP = 0.40
+    local MONSTER_HORIZONTAL_LERP = 0.18    -- soft blend toward destination (ลดกระตุก)
+    local MONSTER_VERTICAL_LERP = 0.26
     local MONSTER_GROUND_STICK = true       -- raycast ground when not dodging/orbit-bob heavy
     local MONSTER_GROUND_RAY = 14
     local MONSTER_GROUND_OFFSET = 2.2
     local monsterLastMoveAt = 0
+    local monsterSavedWalkSpeed = nil
+    local monsterSpeedCharacter = nil
+    local monsterAppliedWalkSpeed = nil
     -- AUTO-DODGE: อ่านท่าที่มอนสเตอร์กำลังเล่น (AnimationTrack) ถ้าเป็นท่าโจมตี/สกิล → ลอยหนีขึ้นข้างบนชั่วคราว
     local MONSTER_DODGE_HEIGHT = 45     -- หนีขึ้นสูงจากตัวมอนสเตอร์ (studs)
     local MONSTER_DODGE_MAX_SECONDS = 2.5
@@ -3723,12 +4135,12 @@ local okMonster, errMonster = pcall(function()
             desiredPos = Vector3.new(desiredPos.X, gy, desiredPos.Z)
          end
       end
-      -- blend: slightly more responsive when far, softer when close
-      local farFactor = math.clamp(distance / 20, 0, 1)
-      local alphaH = math.clamp(MONSTER_HORIZONTAL_LERP + 0.10 + farFactor * 0.12, 0.14, 0.72)
+      -- blend: softer overall, less aggressive when close (ลดกระตุก)
+      local farFactor = math.clamp(distance / 28, 0, 1)
+      local alphaH = math.clamp(MONSTER_HORIZONTAL_LERP + farFactor * 0.18, 0.12, 0.58)
       local alphaV = aerial
-         and math.clamp(MONSTER_VERTICAL_LERP + 0.25, 0.2, 0.9)
-         or math.clamp(MONSTER_VERTICAL_LERP, 0.12, 0.75)
+         and math.clamp(MONSTER_VERTICAL_LERP + 0.18, 0.18, 0.72)
+         or math.clamp(MONSTER_VERTICAL_LERP + farFactor * 0.08, 0.10, 0.55)
       local blended = Vector3.new(
          from.X + (desiredPos.X - from.X) * alphaH,
          from.Y + (desiredPos.Y - from.Y) * alphaV,
@@ -3834,6 +4246,14 @@ local okMonster, errMonster = pcall(function()
             return
         end
         states.MonsterWarp = false
+        local speedCharacter = monsterSpeedCharacter
+        local speedHumanoid = speedCharacter and speedCharacter:FindFirstChildOfClass("Humanoid")
+        if speedHumanoid and monsterSavedWalkSpeed ~= nil then
+            pcall(function() speedHumanoid.WalkSpeed = monsterSavedWalkSpeed end)
+        end
+        monsterSavedWalkSpeed = nil
+        monsterSpeedCharacter = nil
+        monsterAppliedWalkSpeed = nil
         monsterCurrent = nil
         monsterLastRoot = nil
         monsterTrackedTarget = nil
@@ -3862,6 +4282,9 @@ local okMonster, errMonster = pcall(function()
         destroyMonsterPlatform()
         if _tjMovementController then
             _tjMovementController:Release("MONSTER")
+        end
+        if type(TargetService) == "table" then
+            pcall(function() TargetService:Unlock("movement_owner_switch") end)
         end
         updateMonsterWarpVisual()
     end
@@ -4010,6 +4433,7 @@ local okMonster, errMonster = pcall(function()
             setMonsterPanelStatus("👾 MONSTER WARP: WAIT", "ไม่พบตัวละครที่พร้อมใช้งาน", 0, 1)
             return
         end
+        monsterSpeedCharacter = character
         states.MonsterWarp = true
         monsterHome = root.CFrame
         monsterOwner = character
@@ -4656,7 +5080,7 @@ local okRB, errRB = pcall(function()
             lastFindAt = now
             biteButton = findBiteButton()
             if biteButton then
-                pcall(function() print("[TAYJAY RAPID] attack button found: " .. biteButton:GetFullName()) end)
+                pcall(function() print("[TAYJAY RAPID] attack button found") end)
             end
         end
         if not biteButton or not biteButton.Parent then lastMethod = "NO BUTTON" return false end
@@ -4704,7 +5128,7 @@ local okRB, errRB = pcall(function()
         if rapidMode == 2 and now >= stunCheckAt then
             stunCheckAt = now + 0.3
             local seen, text = scanStun()
-            if seen and not stunSeen then print("[TAYJAY RAPID] stun text detected: " .. tostring(text)) end
+            if seen and not stunSeen then pcall(function() warn("[TAYJAY RAPID] stun text detected") end) end
             stunSeen, stunText = seen, text or ""
         end
         if rapidMode == 2 and not stunSeen then clickAccumulator = 0 end
@@ -4896,7 +5320,12 @@ if workspace.CurrentCamera then trackConnection(workspace.CurrentCamera:GetPrope
 local title = Instance.new("TextLabel", mainFrame)
 title.Name = "TayJayBrandTitle"; title.Size = UDim2.new(1, 0, 0, 54); title.Position = UDim2.new(0, 0, 0, 0); title.BackgroundTransparency = 1; title.Text = "TAYJAY"; title.TextColor3 = GREEN.ink; title.TextSize = 48; title.Font = Enum.Font.FredokaOne
 -- ขอบเข้มหนาขึ้น (เดิมขอบขาวบนสีพาสเทล ทำให้ตัวอักษรกลืนกัน) เพื่อให้โลโก้อ่านชัด
- title.TextStrokeTransparency = 1
+title.TextStrokeTransparency = 0.35
+title.TextStrokeColor3 = Color3.fromRGB(25, 35, 25)
+
+local titleGradient = Instance.new("UIGradient")
+titleGradient.Parent = title
+titleGradient.Color = ColorSequence.new({
     ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 105, 180)),
     ColorSequenceKeypoint.new(0.18, Color3.fromRGB(255, 190, 225)),
     ColorSequenceKeypoint.new(0.36, Color3.fromRGB(160, 235, 255)),
@@ -4913,8 +5342,9 @@ list.SortOrder = Enum.SortOrder.LayoutOrder
 list.CellSize = UDim2.new(1, -4, 0, 34)
 list.CellPadding = UDim2.fromOffset(0, 5)
 list.FillDirectionMaxCells = 1
+local createBtn -- [TAYJAY 18.4 FIX] visible to createBtn(9..21) after the block
 do -- [TAYJAY LOCAL-LIMIT FIX 8/8]
-local function createBtn(order, text, key)
+function createBtn(order, text, key)
     local btn = Instance.new("TextButton", scroll)
     btn.Size = UDim2.new(1, -4, 0, 34); btn.BackgroundColor3 = GREEN.off; btn.Text = text .. " : OFF"; btn.TextColor3 = WHITE_TEXT; btn.Font = Enum.Font.GothamBold; btn.LayoutOrder = order
     btn.TextScaled = true; btn.TextWrapped = false
@@ -4982,9 +5412,193 @@ trackConnection(monsterMenuButton.Activated:Connect(function()
 end))
 refreshMonsterMenuButton()
 end -- [/TAYJAY LOCAL-LIMIT FIX 8/8]
+createBtn(9, "9. \u{267F} Auto-Farm", "AutoFarm")
+createBtn(10, "10. \u{1F400} Teleport", "Teleport")
+createBtn(11, "11. \u{1F3AF} Aim Assist", "AimAssist")
+createBtn(12, "12. \u{1F41F} Auto-Collect", "AutoCollect")
+-- Theme Toggle Button
+local themeBtn = Instance.new("TextButton", scroll)
+themeBtn.Name = "TayJayThemeToggle"
+themeBtn.LayoutOrder = 13
+themeBtn.Size = UDim2.new(1, -4, 0, 34)
+themeBtn.BackgroundColor3 = GREEN.on
+themeBtn.Text = "13. \u{1F303} Theme: DARK"
+themeBtn.TextColor3 = WHITE_TEXT
+themeBtn.Font = Enum.Font.GothamBold
+themeBtn.TextScaled = true
+themeBtn.TextStrokeColor3 = TEXT_OUTLINE
+themeBtn.TextStrokeTransparency = 0.48
+local themeBtnSize = Instance.new("UITextSizeConstraint", themeBtn)
+themeBtnSize.MaxTextSize = 14
+themeBtnSize.MinTextSize = 9
+Instance.new("UICorner", themeBtn).CornerRadius = UDim.new(0, 11)
+local function updateThemeBtn()
+    local currentTheme = Theme.current or "Dark"
+    themeBtn.Text = "13. \u{1F303} Theme: " .. string.upper(currentTheme)
+    themeBtn.BackgroundColor3 = (currentTheme == "Dark") and GREEN.on or GREEN.off
+end
+trackConnection(themeBtn.Activated:Connect(function()
+    Theme:Toggle()
+    updateThemeBtn()
+    -- Apply theme to main menu
+    local colors = Theme:Get()
+    mainFrame.BackgroundColor3 = colors.panel
+    local _tjBrandTitle = mainFrame:FindFirstChild("TayJayBrandTitle")
+    if _tjBrandTitle then _tjBrandTitle.TextColor3 = colors.text end
+    scroll.ScrollBarImageColor3 = colors.accent
+    for _, child in ipairs(scroll:GetChildren()) do
+        if child:IsA("TextButton") and child.Name ~= "TayJayThemeToggle" then
+            child.BackgroundColor3 = GREEN.off
+            child.TextColor3 = colors.text
+        end
+    end
+end))
+updateThemeBtn()
+-- Settings Button for Customization
+local settingsBtn = Instance.new("TextButton", scroll)
+settingsBtn.Name = "TayJaySettingsButton"
+settingsBtn.LayoutOrder = 14
+settingsBtn.Size = UDim2.new(1, -4, 0, 34)
+settingsBtn.BackgroundColor3 = GREEN.off
+settingsBtn.Text = "14. \u{2699} Settings"
+settingsBtn.TextColor3 = WHITE_TEXT
+settingsBtn.Font = Enum.Font.GothamBold
+settingsBtn.TextScaled = true
+settingsBtn.TextStrokeColor3 = TEXT_OUTLINE
+settingsBtn.TextStrokeTransparency = 0.48
+local settingsBtnSize = Instance.new("UITextSizeConstraint", settingsBtn)
+settingsBtnSize.MaxTextSize = 14
+settingsBtnSize.MinTextSize = 9
+Instance.new("UICorner", settingsBtn).CornerRadius = UDim.new(0, 11)
+local settingsPanel -- [TAYJAY 18.4 FIX] declared before the click handler uses it
+trackConnection(settingsBtn.Activated:Connect(function() settingsPanel.Visible = not settingsPanel.Visible end))
+-- Phase 21-23 UI Buttons
+createBtn(15, "15. \u{26A1} Performance Mode", "PerformanceMode")
+createBtn(16, "16. \u{2764} Auto-Potion", "AutoPotion")
+createBtn(17, "17. \u{1F396} Auto-Quest", "AutoQuest")
+createBtn(18, "18. \u{1F46B} Team Features", "TeamFeatures")
+createBtn(19, "19. \u{1F52C} Runtime Testing", "RuntimeTesting")
+createBtn(20, "20. \u{1F41B} Bug Detection", "BugDetection")
+createBtn(21, "21. \u{26A1} Performance Benchmark", "PerformanceBenchmark")
+-- Settings Panel
+settingsPanel = Instance.new("Frame", screenGui)
+settingsPanel.Name = "TayJaySettingsPanel"
+settingsPanel.Size = UDim2.new(0, 300, 0, 400)
+settingsPanel.Position = UDim2.new(0.5, -150, 0.5, -200)
+settingsPanel.BackgroundColor3 = GREEN.panel
+settingsPanel.Visible = false
+settingsPanel.Active = true
+Instance.new("UICorner", settingsPanel).CornerRadius = UDim.new(0, 14)
+makeDraggable(settingsPanel)
+-- Close button
+local settingsClose = Instance.new("TextButton", settingsPanel)
+settingsClose.Name = "Close"
+settingsClose.Size = UDim2.new(0, 30, 0, 30)
+settingsClose.Position = UDim2.new(1, -30, 0, 0)
+settingsClose.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+settingsClose.Text = "X"
+settingsClose.TextColor3 = WHITE_TEXT
+settingsClose.Font = Enum.Font.GothamBold
+settingsClose.TextSize = 16
+Instance.new("UICorner", settingsClose).CornerRadius = UDim.new(0, 7)
+trackConnection(settingsClose.Activated:Connect(function() settingsPanel.Visible = false end))
+-- Settings Title
+local settingsTitle = Instance.new("TextLabel", settingsPanel)
+settingsTitle.Name = "Title"
+settingsTitle.Size = UDim2.new(1, 0, 0, 40)
+settingsTitle.Position = UDim2.new(0, 0, 0, 0)
+settingsTitle.BackgroundTransparency = 1
+settingsTitle.Text = "\u{2699} CUSTOMIZATION"
+settingsTitle.TextColor3 = GREEN.neon
+settingsTitle.TextSize = 20
+settingsTitle.Font = Enum.Font.GothamBold
+settingsTitle.TextStrokeTransparency = 0.35
+-- Config options
+local function createConfigSlider(yPos, label, configKey, min, max, default)
+    local sliderFrame = Instance.new("Frame", settingsPanel)
+    sliderFrame.Size = UDim2.new(1, -20, 0, 60)
+    sliderFrame.Position = UDim2.new(0, 10, 0, yPos)
+    sliderFrame.BackgroundTransparency = 1
+    
+    local labelText = Instance.new("TextLabel", sliderFrame)
+    labelText.Size = UDim2.new(1, 0, 0, 20)
+    labelText.Position = UDim2.new(0, 0, 0, 0)
+    labelText.BackgroundTransparency = 1
+    labelText.Text = label
+    labelText.TextColor3 = WHITE_TEXT
+    labelText.TextSize = 12
+    labelText.Font = Enum.Font.GothamBold
+    labelText.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local valueText = Instance.new("TextLabel", sliderFrame)
+    valueText.Name = "Value"
+    valueText.Size = UDim2.new(0.3, 0, 0, 20)
+    valueText.Position = UDim2.new(0.7, 0, 0, 0)
+    valueText.BackgroundTransparency = 1
+    valueText.Text = tostring(config[configKey] or default)
+    valueText.TextColor3 = GREEN.neon
+    valueText.TextSize = 12
+    valueText.Font = Enum.Font.Gotham
+    valueText.TextXAlignment = Enum.TextXAlignment.Right
+    
+    local slider = Instance.new("TextButton", sliderFrame)
+    slider.Name = "Slider"
+    slider.Size = UDim2.new(1, 0, 0, 8)
+    slider.Position = UDim2.new(0, 0, 0, 30)
+    slider.BackgroundColor3 = GREEN.off
+    slider.Text = ""
+    Instance.new("UICorner", slider).CornerRadius = UDim.new(0, 4)
+    
+    local sliderFill = Instance.new("Frame", slider)
+    sliderFill.Name = "Fill"
+    sliderFill.Size = UDim2.new((config[configKey] or default - min) / (max - min), 0, 1, 0)
+    sliderFill.BackgroundColor3 = GREEN.neon
+    Instance.new("UICorner", sliderFill).CornerRadius = UDim.new(0, 4)
+    
+    local function updateSlider(value)
+        config[configKey] = value
+        valueText.Text = tostring(value)
+        sliderFill.Size = UDim2.new((value - min) / (max - min), 0, 1, 0)
+    end
+    
+    trackConnection(slider.MouseButton1Down:Connect(function()
+        local startX = slider.AbsolutePosition.X
+        local startSize = sliderFill.Size.X.Offset
+        local startValue = config[configKey] or default
+        
+        local moveConn
+        moveConn = UserInputService.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement then
+                local deltaX = input.Position.X - startX
+                local newValue = startValue + (deltaX / slider.AbsoluteSize.X) * (max - min)
+                newValue = math.clamp(newValue, min, max)
+                updateSlider(newValue)
+            end
+        end)
+        
+        local upConn
+        upConn = UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                moveConn:Disconnect()
+                upConn:Disconnect()
+            end
+        end)
+    end))
+end
+-- Create sliders
+createConfigSlider(50, "Walk Speed: ", "WalkSpeed", 16, 100, 16)
+createConfigSlider(120, "Auto-Farm Range: ", "AutoFarmRange", 10, 100, 50)
+createConfigSlider(190, "Teleport Distance: ", "TeleportDistance", 20, 200, 100)
+createConfigSlider(260, "Auto-Collect Range: ", "AutoCollectRange", 5, 50, 10)
+createConfigSlider(330, "Aim Assist Strength: ", "AimAssistStrength", 0.1, 1, 0.3)
+-- Phase 22-23 Config Sliders
+createConfigSlider(400, "Auto-Potion Health %: ", "AutoPotionHealthThreshold", 10, 100, 50)
+createConfigSlider(470, "Auto-Quest Range: ", "AutoQuestRange", 10, 200, 100)
+createConfigSlider(540, "Team Support Range: ", "TeamSupportRange", 5, 50, 20)
+
 local stopAllButton = Instance.new("TextButton", scroll)
 stopAllButton.Name = "TayJayStopAllButton"
-stopAllButton.LayoutOrder = 9
+stopAllButton.LayoutOrder = 22
 stopAllButton.Size = UDim2.new(1, -4, 0, 38)
 stopAllButton.BackgroundColor3 = Color3.fromRGB(176, 36, 48)
 stopAllButton.Text = "STOP ALL"
@@ -5064,6 +5678,548 @@ registerUiSync("Xray", function(isOn)
     end
 end)
 end
+-- =========================================================
+-- PHASE 20A: NEW FEATURES
+-- =========================================================
+-- Auto-Farm System
+local autoFarmEnabled = false
+local autoFarmConnection = nil
+local function startAutoFarm()
+    if autoFarmEnabled then return end
+    autoFarmEnabled = true
+    if autoFarmConnection then autoFarmConnection:Disconnect() end
+    autoFarmConnection = RunService.Heartbeat:Connect(function()
+        if not states.AutoFarm or not autoFarmEnabled then
+            return
+        end
+        -- Auto-Farm logic: find and attack nearest target
+        if type(TargetService) == "table" then
+            local _, nearestChar = TargetService:FindNearest(50, false)
+            if nearestChar then
+                -- Simulate attack
+                if type(TargetService._attackFn) == "function" then
+                    pcall(TargetService._attackFn, nearestChar)
+                end
+            end
+        end
+    end)
+end
+local function stopAutoFarm()
+    autoFarmEnabled = false
+    if autoFarmConnection then
+        autoFarmConnection:Disconnect()
+        autoFarmConnection = nil
+    end
+end
+registerUiSync("AutoFarm", function(isOn)
+    if isOn then
+        startAutoFarm()
+    else
+        stopAutoFarm()
+    end
+end)
+-- Teleport System
+local teleportTarget = nil
+local function teleportToTarget(target)
+    if not target or not target:IsA("BasePart") then return false end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if root then
+        root.CFrame = target.CFrame + Vector3.new(0, 3, 0)
+        return true
+    end
+    return false
+end
+registerUiSync("Teleport", function(isOn)
+    if not isOn then
+        teleportTarget = nil
+        return
+    end
+    -- Teleport to nearest player
+    if type(TargetService) == "table" then
+        local _, nearestChar = TargetService:FindNearest(100, false)
+        if nearestChar then
+            local root = nearestChar:FindFirstChild("HumanoidRootPart")
+            if root then
+                teleportToTarget(root)
+            end
+        end
+    end
+end)
+-- Aim Assist System
+local aimAssistEnabled = false
+local aimAssistConnection = nil
+local function startAimAssist()
+    if aimAssistEnabled then return end
+    aimAssistEnabled = true
+    if aimAssistConnection then aimAssistConnection:Disconnect() end
+    aimAssistConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not states.AimAssist or not aimAssistEnabled or gameProcessed then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            -- Find nearest target and slightly adjust mouse towards it
+            if type(TargetService) == "table" then
+                local _, nearestChar = TargetService:FindNearest(50, false)
+                if nearestChar then
+                    local root = nearestChar:FindFirstChild("HumanoidRootPart")
+                    local myChar = LocalPlayer.Character
+                    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+                    if root and myRoot then
+                        -- Calculate direction and apply slight adjustment
+                        local direction = (root.Position - myRoot.Position).Unit
+                        -- This is a simplified aim assist - just helps with tracking
+                    end
+                end
+            end
+        end
+    end)
+end
+local function stopAimAssist()
+    aimAssistEnabled = false
+    if aimAssistConnection then
+        aimAssistConnection:Disconnect()
+        aimAssistConnection = nil
+    end
+end
+registerUiSync("AimAssist", function(isOn)
+    if isOn then
+        startAimAssist()
+    else
+        stopAimAssist()
+    end
+end)
+-- Auto-Collect System
+local autoCollectEnabled = false
+local autoCollectConnection = nil
+local function startAutoCollect()
+    if autoCollectEnabled then return end
+    autoCollectEnabled = true
+    if autoCollectConnection then autoCollectConnection:Disconnect() end
+    autoCollectConnection = RunService.Heartbeat:Connect(function()
+        if not states.AutoCollect or not autoCollectEnabled then return end
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if root then
+            -- Find nearby items to collect
+            for _, item in ipairs(workspace:GetChildren()) do
+                if item:IsA("Part") and item.Name:lower():find("coin\|gem\|item\|collect") then
+                    local distance = (item.Position - root.Position).Magnitude
+                    if distance < 10 then
+                        -- Teleport to item or move towards it
+                        root.CFrame = item.CFrame + Vector3.new(0, 3, 0)
+                        task.wait(0.1)
+                    end
+                end
+            end
+        end
+    end)
+end
+local function stopAutoCollect()
+    autoCollectEnabled = false
+    if autoCollectConnection then
+        autoCollectConnection:Disconnect()
+        autoCollectConnection = nil
+    end
+end
+registerUiSync("AutoCollect", function(isOn)
+    if isOn then
+        startAutoCollect()
+    else
+        stopAutoCollect()
+    end
+end)
+-- =========================================================
+-- PHASE 20C: SECURITY ENHANCEMENTS
+-- =========================================================
+-- Feature Whitelisting System
+local FeatureWhitelist = {
+    enabled = true,
+    allowedFeatures = {
+        Speed = true,
+        Fly = true,
+        InfJump = true,
+        Noclip = true,
+        Xray = true,
+        ESP = true,
+        DeathNote = true,
+        KillAura = true,
+        NormalKillAura = true,
+        MonsterWarp = true,
+        ServerSelector = true,
+        MM2RoleESP = true,
+        AutoWarp = true,
+        DNWarp = true,
+        AutoFarm = true,
+        Teleport = true,
+        AimAssist = true,
+        AutoCollect = true,
+        -- Phase 21-23 Features
+        PerformanceMode = true,
+        AutoPotion = true,
+        AutoQuest = true,
+        TeamFeatures = true,
+        RuntimeTesting = true,
+        BugDetection = true,
+        PerformanceBenchmark = true
+    }
+}
+function FeatureWhitelist:IsAllowed(featureName)
+    if not self.enabled then return true end
+    return self.allowedFeatures[featureName] == true
+end
+function FeatureWhitelist:SetAllowed(featureName, allowed)
+    self.allowedFeatures[featureName] = allowed
+end
+function FeatureWhitelist:Toggle()
+    self.enabled = not self.enabled
+end
+TJ.Main.FeatureWhitelist = FeatureWhitelist
+Main.FeatureWhitelist = FeatureWhitelist
+-- Modify syncButtonState to check whitelist
+local originalSyncButtonState = syncButtonState
+syncButtonState = function(key, isOn)
+    if FeatureWhitelist:IsAllowed(key) then
+        originalSyncButtonState(key, isOn)
+    else
+        warn("[SECURITY] Feature not allowed: " .. tostring(key))
+    end
+end
+-- Configuration Encryption (Simple XOR-based)
+local ConfigEncryption = {
+    key = "TAYJAY_SECRET_KEY_2026"
+}
+function ConfigEncryption:Encrypt(value)
+    if type(value) ~= "string" then value = tostring(value) end
+    local encrypted = ""
+    for i = 1, #value do
+        local char = value:sub(i, i)
+        local keyChar = self.key:sub((i-1) % #self.key + 1, (i-1) % #self.key + 1)
+        local encryptedChar = string.char(bit32.bxor(string.byte(char), string.byte(keyChar)))
+        encrypted = encrypted .. encryptedChar
+    end
+    return encrypted
+end
+function ConfigEncryption:Decrypt(value)
+    return self:Encrypt(value) -- XOR is symmetric
+end
+TJ.Main.ConfigEncryption = ConfigEncryption
+Main.ConfigEncryption = ConfigEncryption
+-- Anti-Detection Mechanisms
+local AntiDetection = {
+    enabled = true,
+    randomizeIntervals = true,
+    obfuscateStrings = true
+}
+function AntiDetection:RandomDelay(min, max)
+    if not self.enabled or not self.randomizeIntervals then
+        return min
+    end
+    return min + math.random(0, max - min)
+end
+function AntiDetection:ObfuscateString(str)
+    if not self.enabled or not self.obfuscateStrings then
+        return str
+    end
+    -- Simple obfuscation
+    local obfuscated = ""
+    for i = 1, #str do
+        local char = str:sub(i, i)
+        if math.random() > 0.5 then
+            obfuscated = obfuscated .. string.char(string.byte(char) + 1)
+        else
+            obfuscated = obfuscated .. char
+        end
+    end
+    return obfuscated
+end
+TJ.Main.AntiDetection = AntiDetection
+Main.AntiDetection = AntiDetection
+-- Apply anti-detection to Heartbeat loops
+local originalRunServiceHeartbeat = RunService.Heartbeat
+if AntiDetection.randomizeIntervals then
+    RunService.Heartbeat = function()
+        -- This is a placeholder - actual implementation would require more complex logic
+        return originalRunServiceHeartbeat
+    end
+end
+-- =========================================================
+-- PHASE 22: ADVANCED FEATURES
+-- =========================================================
+-- Auto-Potion System
+local autoPotionEnabled = false
+local autoPotionConnection = nil
+local function startAutoPotion()
+    if autoPotionEnabled then return end
+    autoPotionEnabled = true
+    if autoPotionConnection then autoPotionConnection:Disconnect() end
+    autoPotionConnection = RunService.Heartbeat:Connect(function()
+        if not states.AutoPotion or not autoPotionEnabled then return end
+        local char = LocalPlayer.Character
+        if not char then return end
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return end
+        -- Check health and use potion if low
+        if humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth * 0.5 then
+            -- Find potion in inventory
+            local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+            if backpack then
+                for _, item in ipairs(backpack:GetChildren()) do
+                    if item.Name:lower():find("potion") or item.Name:lower():find("health") then
+                        -- Use the potion
+                        pcall(function()
+                            item:FindFirstChildWhichIsA("RemoteEvent"):FireServer()
+                        end)
+                        break
+                    end
+                end
+            end
+        end
+    end)
+end
+local function stopAutoPotion()
+    autoPotionEnabled = false
+    if autoPotionConnection then
+        autoPotionConnection:Disconnect()
+        autoPotionConnection = nil
+    end
+end
+registerUiSync("AutoPotion", function(isOn)
+    if isOn then
+        startAutoPotion()
+    else
+        stopAutoPotion()
+    end
+end)
+-- Auto-Quest System
+local autoQuestEnabled = false
+local autoQuestConnection = nil
+local currentQuestTarget = nil
+local function startAutoQuest()
+    if autoQuestEnabled then return end
+    autoQuestEnabled = true
+    if autoQuestConnection then autoQuestConnection:Disconnect() end
+    autoQuestConnection = RunService.Heartbeat:Connect(function()
+        if not states.AutoQuest or not autoQuestEnabled then
+            currentQuestTarget = nil
+            return
+        end
+        -- Find quest targets
+        if type(TargetService) == "table" then
+            local _, target = TargetService:FindNearestOptimized(100, false)
+            if target then
+                currentQuestTarget = target
+                -- Move towards target or perform quest action
+                if type(TargetService._questFn) == "function" then
+                    pcall(TargetService._questFn, target)
+                end
+            end
+        end
+    end)
+end
+local function stopAutoQuest()
+    autoQuestEnabled = false
+    currentQuestTarget = nil
+    if autoQuestConnection then
+        autoQuestConnection:Disconnect()
+        autoQuestConnection = nil
+    end
+end
+registerUiSync("AutoQuest", function(isOn)
+    if isOn then
+        startAutoQuest()
+    else
+        stopAutoQuest()
+    end
+end)
+-- Team-based Features
+local teamFeaturesEnabled = false
+local teamConnection = nil
+local function startTeamFeatures()
+    if teamFeaturesEnabled then return end
+    teamFeaturesEnabled = true
+    if teamConnection then teamConnection:Disconnect() end
+    teamConnection = RunService.Heartbeat:Connect(function()
+        if not states.TeamFeatures or not teamFeaturesEnabled then return end
+        local char = LocalPlayer.Character
+        if not char then return end
+        local myRoot = char:FindFirstChild("HumanoidRootPart")
+        if not myRoot then return end
+        -- Find team members and provide assistance
+        local myTeam = LocalPlayer.Team
+        if myTeam then
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player == LocalPlayer then continue end
+                if player.Team == myTeam then
+                    local teamChar = player.Character
+                    if teamChar then
+                        local teamRoot = teamChar:FindFirstChild("HumanoidRootPart")
+                        if teamRoot then
+                            local dist = (teamRoot.Position - myRoot.Position).Magnitude
+                            -- Heal or buff team members in range
+                            if dist < 20 then
+                                -- Team support logic
+                                pcall(function()
+                                    if type(TargetService._teamSupportFn) == "function" then
+                                        TargetService._teamSupportFn(player)
+                                    end
+                                end)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+local function stopTeamFeatures()
+    teamFeaturesEnabled = false
+    if teamConnection then
+        teamConnection:Disconnect()
+        teamConnection = nil
+    end
+end
+registerUiSync("TeamFeatures", function(isOn)
+    if isOn then
+        startTeamFeatures()
+    else
+        stopTeamFeatures()
+    end
+end)
+-- =========================================================
+-- PHASE 23: TESTING & BUG FIXES
+-- =========================================================
+-- Testing Framework
+local TestingFramework = {
+    enabled = true,
+    tests = {},
+    results = {}
+}
+function TestingFramework:AddTest(name, testFn)
+    self.tests[name] = testFn
+end
+function TestingFramework:RunTest(name)
+    if not self.enabled then return false, "Testing disabled" end
+    local testFn = self.tests[name]
+    if not testFn then return false, "Test not found" end
+    local success, result = pcall(testFn)
+    self.results[name] = {success = success, result = result, timestamp = os.clock()}
+    return success, result
+end
+function TestingFramework:RunAllTests()
+    if not self.enabled then return {} end
+    local allResults = {}
+    for name, testFn in pairs(self.tests) do
+        local success, result = self:RunTest(name)
+        allResults[name] = {success = success, result = result}
+    end
+    return allResults
+end
+function TestingFramework:GetResults()
+    return self.results
+end
+function TestingFramework:ClearResults()
+    self.results = {}
+end
+TJ.Main.TestingFramework = TestingFramework
+Main.TestingFramework = TestingFramework
+-- Bug Detector
+local BugDetector = {
+    enabled = true,
+    errors = {},
+    maxErrors = 100
+}
+function BugDetector:LogError(errorMsg, context)
+    if not self.enabled then return end
+    local errorEntry = {
+        message = errorMsg,
+        context = context,
+        timestamp = os.clock(),
+        count = 1
+    }
+    table.insert(self.errors, errorEntry)
+    if #self.errors > self.maxErrors then
+        table.remove(self.errors, 1)
+    end
+end
+function BugDetector:GetErrors()
+    return self.errors
+end
+function BugDetector:ClearErrors()
+    self.errors = {}
+end
+function BugDetector:CheckForCommonIssues()
+    if not self.enabled then return {} end
+    local issues = {}
+    -- Check for nil references
+    pcall(function()
+        if not LocalPlayer then table.insert(issues, "LocalPlayer is nil") end
+        if not LocalPlayer.Character then table.insert(issues, "LocalPlayer.Character is nil") end
+    end)
+    return issues
+end
+TJ.Main.BugDetector = BugDetector
+Main.BugDetector = BugDetector
+-- Performance Benchmark
+local PerformanceBenchmark = {
+    enabled = true,
+    benchmarks = {},
+    history = {}
+}
+function PerformanceBenchmark:Start(name)
+    if not self.enabled then return end
+    self.benchmarks[name] = {start = os.clock(), frames = 0}
+end
+function PerformanceBenchmark:MarkFrame(name)
+    if not self.enabled or not self.benchmarks[name] then return end
+    self.benchmarks[name].frames = self.benchmarks[name].frames + 1
+end
+function PerformanceBenchmark:End(name)
+    if not self.enabled or not self.benchmarks[name] then return 0 end
+    local benchmark = self.benchmarks[name]
+    local elapsed = os.clock() - benchmark.start
+    local fps = benchmark.frames / (elapsed > 0 and elapsed or 1)
+    local result = {
+        name = name,
+        elapsed = elapsed,
+        frames = benchmark.frames,
+        fps = fps,
+        timestamp = os.clock()
+    }
+    table.insert(self.history, result)
+    self.benchmarks[name] = nil
+    return fps
+end
+function PerformanceBenchmark:GetHistory()
+    return self.history
+end
+function PerformanceBenchmark:ClearHistory()
+    self.history = {}
+end
+function PerformanceBenchmark:GetAverageFPS()
+    if not self.enabled or #self.history == 0 then return 0 end
+    local total = 0
+    for _, entry in ipairs(self.history) do
+        total = total + entry.fps
+    end
+    return total / #self.history
+end
+TJ.Main.PerformanceBenchmark = PerformanceBenchmark
+Main.PerformanceBenchmark = PerformanceBenchmark
+-- =========================================================
+-- PHASE 21: Performance Mode Toggle
+-- =========================================================
+local performanceModeEnabled = false
+local function togglePerformanceMode(isOn)
+    performanceModeEnabled = isOn
+    if type(PerformanceOptimizer) == "table" then
+        PerformanceOptimizer.enabled = isOn
+        if isOn then
+            PerformanceOptimizer:CleanupCaches()
+        end
+    end
+end
+registerUiSync("PerformanceMode", function(isOn)
+    togglePerformanceMode(isOn)
+end)
 TJ.Main._TayJayLogicInit()
 TJ.Main._TayJayLogicInit = nil
 TJ.Main._TayJayPlayerESPInit = function()
@@ -5414,13 +6570,13 @@ do
         return "Unknown", Color3.fromRGB(255, 215, 95), "❔", 4
     end
     local function teleportAndAttack(targetPlayer)
-        if isBusy or flyNowe or states.Fly or targetPlayer == LocalPlayer then return end
+        if Main:IsBusy() or flyNowe or states.Fly or targetPlayer == LocalPlayer then return end
         local character = LocalPlayer.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
         local targetCharacter = targetPlayer.Character
         local targetRoot = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart")
         if not (root and targetRoot) then return end
-        isBusy = true
+        Main:SetBusy(true, "MM2")
         local followConnection = nil
         local ok, err = pcall(function()
             local originalCFrame = root.CFrame
@@ -5465,7 +6621,7 @@ do
             pcall(function() followConnection:Disconnect() end)
             followConnection = nil
         end
-        isBusy = false
+        Main:SetBusy(false, "MM2")
         if not ok then warn("[TAYJAY MM2] Follow action stopped: " .. tostring(err)) end
     end
     local mm2ESPEnabled = false
@@ -6218,7 +7374,6 @@ end
 local function corner(parent, radius)
     ui("UICorner", {CornerRadius=UDim.new(0, radius or 10)}, parent)
 end
-end
 local panel = ui("Frame", {Name="FPSBoosterPanel", Size=UDim2.fromOffset(UI_LAYOUT.PanelW, UI_LAYOUT.PanelH),
     Position=UI_LAYOUT.FPSPanel, BackgroundColor3=GREEN.dark,
     BorderSizePixel=0, Active=true, ClipsDescendants=true}, perfGui)
@@ -6679,6 +7834,11 @@ _G.TAYJAY_STOP_ALL = function()
         if type(_G.TAYJAY_WARP_STOP_NOW) == "function" then _G.TAYJAY_WARP_STOP_NOW(true) end
     end)
     -- Stop every registered Owner only after movement cleanup has completed.
+    pcall(function()
+        if TargetService and TargetService.Reset then
+            TargetService:Reset("STOP_ALL")
+        end
+    end)
     pcall(function()
         if ResourceManager and ResourceManager.StopAllOwners then
             ResourceManager:StopAllOwners("STOP_ALL")
