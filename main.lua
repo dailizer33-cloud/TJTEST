@@ -3469,18 +3469,63 @@ local okMonster, errMonster = pcall(function()
         end
         return false
     end
+    local function updateMonsterZoneBounds(entry, part)
+        local cf = part.CFrame
+        local size = part.Size
+        local half = size * 0.5 + Vector3.new(2, 2, 2)
+        local right, up, look = cf.RightVector, cf.UpVector, cf.LookVector
+        entry.cframe = cf
+        entry.size = size
+        entry.center = cf.Position
+        entry.half = half
+        -- Conservative world AABB for a cheap broad-phase check; exact OBB
+        -- testing still follows, so rotated Safe Zone/Dungeon parts stay protected.
+        entry.extents = Vector3.new(
+            math.abs(right.X) * half.X + math.abs(up.X) * half.Y + math.abs(look.X) * half.Z,
+            math.abs(right.Y) * half.X + math.abs(up.Y) * half.Y + math.abs(look.Y) * half.Z,
+            math.abs(right.Z) * half.X + math.abs(up.Z) * half.Y + math.abs(look.Z) * half.Z
+        )
+    end
     local function monsterPointInsideForbiddenZone(position)
-        for _, part in ipairs(monsterForbiddenZoneParts) do
+        for _, entry in ipairs(monsterForbiddenZoneParts) do
+            local part = entry and entry.part
             if part and part.Parent then
-                local ok, localPosition = pcall(function()
-                    return part.CFrame:PointToObjectSpace(position)
+                local ok = pcall(function()
+                    local cf, size = part.CFrame, part.Size
+                    if entry.cframe ~= cf or entry.size ~= size or not entry.extents then
+                        updateMonsterZoneBounds(entry, part)
+                    end
+                    local offset = position - entry.center
+                    local extents = entry.extents
+                    if math.abs(offset.X) <= extents.X
+                        and math.abs(offset.Y) <= extents.Y
+                        and math.abs(offset.Z) <= extents.Z then
+                        local localPosition = entry.cframe:PointToObjectSpace(position)
+                        local half = entry.half
+                        if math.abs(localPosition.X) <= half.X
+                            and math.abs(localPosition.Y) <= half.Y
+                            and math.abs(localPosition.Z) <= half.Z then
+                            return true
+                        end
+                    end
+                    return false
                 end)
                 if ok then
-                    local half = part.Size * 0.5 + Vector3.new(2, 2, 2)
-                    if math.abs(localPosition.X) <= half.X
-                        and math.abs(localPosition.Y) <= half.Y
-                        and math.abs(localPosition.Z) <= half.Z then
-                        return true
+                    local cf = entry.cframe
+                    if cf then
+                        local offset = position - entry.center
+                        local extents = entry.extents
+                        if math.abs(offset.X) <= extents.X
+                            and math.abs(offset.Y) <= extents.Y
+                            and math.abs(offset.Z) <= extents.Z then
+                            local localPosition = cf:PointToObjectSpace(position)
+                            local half = entry.half
+                            if math.abs(localPosition.X) <= half.X
+                                and math.abs(localPosition.Y) <= half.Y
+                                and math.abs(localPosition.Z) <= half.Z then
+                                return true
+                            end
+                        end
                     end
                 end
             end
@@ -3629,7 +3674,7 @@ local okMonster, errMonster = pcall(function()
         local unknown = {}
         for _, obj in ipairs(workspace:GetDescendants()) do
             if obj:IsA("BasePart") and monsterHasForbiddenZoneAncestor(obj) then
-                table.insert(forbiddenZoneParts, obj)
+                table.insert(forbiddenZoneParts, { part = obj })
             end
             if obj:IsA("Model") and obj.Parent and not seen[obj] then
                 seen[obj] = true
