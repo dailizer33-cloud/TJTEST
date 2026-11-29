@@ -3514,18 +3514,71 @@ local okMonster, errMonster = pcall(function()
         end
         return false
     end
-    -- Samples the whole segment, not just the destination. A straight-line hop
-    -- that crosses a marked zone is rejected even when both endpoints are safe.
+    local monsterPathCache = {}
+    local monsterPathStats = {
+        pathCalls = 0, pathHits = 0, pathMs = 0, pathMax = 0,
+        nearestCalls = 0, nearestTests = 0, nearestMs = 0,
+        lastReport = 0,
+    }
+    local function monsterPathReport(now)
+        if now - monsterPathStats.lastReport < 5 then return end
+        local s = monsterPathStats
+        if s.pathCalls == 0 and s.nearestCalls == 0 then
+            s.lastReport = now
+            return
+        end
+        local pathAvg = s.pathCalls > 0 and (s.pathMs / s.pathCalls) or 0
+        local nearAvg = s.nearestCalls > 0 and (s.nearestMs / s.nearestCalls) or 0
+        print(string.format(
+            "[TAYJAY PATH] 5s calls=%d cacheHits=%d pathAvg=%.2fms pathMax=%.2fms nearest=%d nearestAvg=%.2fms pathTests=%d",
+            s.pathCalls, s.pathHits, pathAvg, s.pathMax, s.nearestCalls, nearAvg, s.nearestTests
+        ))
+        s.pathCalls, s.pathHits, s.pathMs, s.pathMax = 0, 0, 0, 0
+        s.nearestCalls, s.nearestTests, s.nearestMs = 0, 0, 0
+        s.lastReport = now
+    end
+    local function monsterPathCacheKey(a, b)
+        local function q(v)
+            return math.floor(v / 4 + 0.5)
+        end
+        return string.format("%d,%d,%d>%d,%d,%d", q(a.X), q(a.Y), q(a.Z), q(b.X), q(b.Y), q(b.Z))
+    end
+    -- Samples the whole segment. Endpoints are rejected first. Results are cached
+    -- for 0.45s on a 4-stud grid. At most 16 samples cover the full segment.
     local function monsterPathIsSafe(fromPosition, toPosition)
-        if not monsterZoneCacheReady or not fromPosition or not toPosition then return false end
+        local started = os.clock()
+        monsterPathStats.pathCalls += 1
+        local function finish(result)
+            local ms = (os.clock() - started) * 1000
+            monsterPathStats.pathMs += ms
+            if ms > monsterPathStats.pathMax then monsterPathStats.pathMax = ms end
+            monsterPathReport(os.clock())
+            return result
+        end
+        if not monsterZoneCacheReady or not fromPosition or not toPosition then return finish(false) end
+        if monsterPointInsideForbiddenZone(fromPosition) or monsterPointInsideForbiddenZone(toPosition) then
+            return finish(false)
+        end
+        local now = os.clock()
+        local key = monsterPathCacheKey(fromPosition, toPosition)
+        local cached = monsterPathCache[key]
+        if cached and now - cached.at <= 0.45 then
+            monsterPathStats.pathHits += 1
+            return finish(cached.ok)
+        end
         local delta = toPosition - fromPosition
         local distance = delta.Magnitude
-        local steps = math.max(1, math.ceil(distance / 3))
+        local steps = math.max(1, math.ceil(distance / 6))
+        if steps > 16 then steps = 16 end
         for index = 1, steps do
             local sample = fromPosition + delta * (index / steps)
-            if monsterPointInsideForbiddenZone(sample) then return false end
+            if monsterPointInsideForbiddenZone(sample) then
+                monsterPathCache[key] = { at = now, ok = false }
+                return finish(false)
+            end
         end
-        return true
+        monsterPathCache[key] = { at = now, ok = true }
+        return finish(true)
     end
     -- หลักฐานว่าเป็นศัตรู: อยู่ในโฟลเดอร์ Monsters/Enemies หรือมีแท็ก/แอตทริบิวต์ศัตรู
     local function hasMonsterEvidence(model)
@@ -3700,6 +3753,7 @@ local okMonster, errMonster = pcall(function()
         end
         monsterForbiddenZoneParts = forbiddenZoneParts
         monsterZoneCacheReady = true
+        monsterPathCache = {}
         table.sort(found, function(a, b)
             local pa, pb = a.tagPriority or 0, b.tagPriority or 0
             if pa ~= pb then return pa > pb end -- tagged / strong evidence first
@@ -3761,16 +3815,37 @@ local okMonster, errMonster = pcall(function()
     -- Prefer world bosses within BOSS_PRIORITY_RANGE over nearer trash mobs.
     local BOSS_PRIORITY_RANGE = 600
     local function nearestMonster(origin, ignoreModel)
+        local started = os.clock()
+        monsterPathStats.nearestCalls += 1
         local best, bestDistance = nil, math.huge
         local bestBoss, bestBossDistance = nil, math.huge
         local currentCharacter = LocalPlayer.Character
         local currentRoot = currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
         local routeOrigin = currentRoot and currentRoot.Position or origin
-        if monsterPointInsideForbiddenZone(routeOrigin) then return nil end
+        if monsterPointInsideForbiddenZone(routeOrigin) then
+            monsterPathStats.nearestMs += (os.clock() - started) * 1000
+            return nil
+        end
+        -- Rank by distance first. Path tests only the nearest living targets
+        -- plus bosses already inside that short list. Full candidate lists
+        -- were path-testing every monster on every select.
+        local ranked = {}
         for _, candidate in ipairs(monsterCandidates) do
-            if candidate.model ~= ignoreModel and isMonsterAlive(candidate)
-                and monsterPathIsSafe(routeOrigin, candidate.root.Position) then
+            if candidate.model ~= ignoreModel and isMonsterAlive(candidate) then
                 local distance = (candidate.root.Position - origin).Magnitude
+                table.insert(ranked, { candidate = candidate, distance = distance })
+            end
+        end
+        table.sort(ranked, function(a, b) return a.distance < b.distance end)
+        local limit = math.min(#ranked, 8)
+        local tested = {}
+        for index = 1, limit do
+            local item = ranked[index]
+            local candidate = item.candidate
+            tested[candidate] = true
+            monsterPathStats.nearestTests += 1
+            if monsterPathIsSafe(routeOrigin, candidate.root.Position) then
+                local distance = item.distance
                 if distance < bestDistance then
                     best = candidate
                     bestDistance = distance
@@ -3781,6 +3856,20 @@ local okMonster, errMonster = pcall(function()
                 end
             end
         end
+        for index = limit + 1, #ranked do
+            local item = ranked[index]
+            if item.distance > BOSS_PRIORITY_RANGE then break end
+            local candidate = item.candidate
+            if not tested[candidate] and monsterIsBossCandidate(candidate) then
+                monsterPathStats.nearestTests += 1
+                if monsterPathIsSafe(routeOrigin, candidate.root.Position) then
+                    bestBoss = candidate
+                    bestBossDistance = item.distance
+                    break
+                end
+            end
+        end
+        monsterPathStats.nearestMs += (os.clock() - started) * 1000
         if bestBoss then
             return bestBoss
         end
