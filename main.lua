@@ -3490,6 +3490,7 @@ local okMonster, errMonster = pcall(function()
         for _, entry in ipairs(monsterForbiddenZoneParts) do
             local part = entry and entry.part
             if part and part.Parent then
+                local inside = false
                 local ok = pcall(function()
                     local cf, size = part.CFrame, part.Size
                     if entry.cframe ~= cf or entry.size ~= size or not entry.extents then
@@ -3502,32 +3503,12 @@ local okMonster, errMonster = pcall(function()
                         and math.abs(offset.Z) <= extents.Z then
                         local localPosition = entry.cframe:PointToObjectSpace(position)
                         local half = entry.half
-                        if math.abs(localPosition.X) <= half.X
+                        inside = math.abs(localPosition.X) <= half.X
                             and math.abs(localPosition.Y) <= half.Y
-                            and math.abs(localPosition.Z) <= half.Z then
-                            return true
-                        end
+                            and math.abs(localPosition.Z) <= half.Z
                     end
-                    return false
                 end)
-                if ok then
-                    local cf = entry.cframe
-                    if cf then
-                        local offset = position - entry.center
-                        local extents = entry.extents
-                        if math.abs(offset.X) <= extents.X
-                            and math.abs(offset.Y) <= extents.Y
-                            and math.abs(offset.Z) <= extents.Z then
-                            local localPosition = cf:PointToObjectSpace(position)
-                            local half = entry.half
-                            if math.abs(localPosition.X) <= half.X
-                                and math.abs(localPosition.Y) <= half.Y
-                                and math.abs(localPosition.Z) <= half.Z then
-                                return true
-                            end
-                        end
-                    end
-                end
+                if ok and inside then return true end
             end
         end
         return false
