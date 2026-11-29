@@ -4298,7 +4298,6 @@ local okMonster, errMonster = pcall(function()
         SkillHybrid._remotes = {
             Bite = folder:FindFirstChild("Bite"),
             Evolve = folder:FindFirstChild("Evolve"),
-            Collect = folder:FindFirstChild("Collect"),
         }
         return SkillHybrid._remotes
     end
@@ -4330,198 +4329,9 @@ local okMonster, errMonster = pcall(function()
     end)
 
 
-    local farmOrbTouchAt = 0
-    -- Event/boss loot window: opened by Shout (MANTIS / TREASURE / QUEEN / STAMPEDE / RAIN …)
-    local farmEventUntil = 0
-    local farmLastCollectIds = {}
-    local farmRejectUntil = {} -- oid -> clock when blacklist expires
-    local farmBadLootUntil = {} -- part -> skip until
-    local farmLootChaseStart, farmLootChaseDist, farmLootChaseBest = 0, math.huge, nil
-    local farmUnstuckAt, farmLastPos, farmLastPosAt = 0, nil, 0
-    -- Gain (server→client): confirms power/loot reward; pairs with OrbTaken after successful Collect
-    local farmGainCount = 0
-    local farmLastGainAt = 0
-    local farmPendingCollectAt = 0
-    -- WARP_BOSS_EVENT_ONLY keywords + common event/chest names from live Shout logs
-    local FARM_LOOT_KEYWORDS = {
-        "event", "boss", "queen", "raid", "worldboss", "world boss",
-        "limited", "special event", "boss drop", "boss orb",
-        "treasure", "chest", "reward", "gift", "crate", "loot",
-        "stampede", "golden", "orchid", "mantis", "powerup", "magnet",
-        "x2", "mega bite", "frenzy",
-    }
-    local function farmIsLootName(name)
-        local n = string.lower(tostring(name or ""))
-        for _, key in ipairs(FARM_LOOT_KEYWORDS) do
-            if string.find(n, key, 1, true) then return true end
-        end
-        return false
-    end
-    local function farmOidOf(obj)
-        if not obj then return nil end
-        local oid = obj:GetAttribute("Id") or obj:GetAttribute("OrbId")
-        if type(oid) ~= "number" and obj.Parent then
-            oid = obj.Parent:GetAttribute("Id") or obj.Parent:GetAttribute("OrbId")
-        end
-        return type(oid) == "number" and oid or nil
-    end
-    local function farmLootPathClear(fromPosition, targetPosition, character, targetObject)
-        if not fromPosition or not targetPosition then return false end
-        local rayOrigin = fromPosition + Vector3.new(0, 1.5, 0)
-        local rayTarget = targetPosition + Vector3.new(0, 1, 0)
-        local rayDirection = rayTarget - rayOrigin
-        if rayDirection.Magnitude <= 1 then return true end
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        local ignored = {}
-        if character then table.insert(ignored, character) end
-        if targetObject then
-            table.insert(ignored, targetObject)
-            if targetObject.Parent and targetObject.Parent:IsA("Model") then
-                table.insert(ignored, targetObject.Parent)
-            end
-        end
-        params.FilterDescendantsInstances = ignored
-        params.IgnoreWater = true
-        return workspace:Raycast(rayOrigin, rayDirection, params) == nil
-    end
-    local function farmLootReachable(obj, root)
-        if not obj or not root then return false end
-        local pos = obj.Position
-        -- skip items buried deep under terrain / stuck in rock geometry
-        local gy = monsterGroundY(pos, { LocalPlayer.Character })
-        if pos.Y < gy - 10 then return false end
-        if pos.Y > gy + 45 then return false end
-        if monsterPointInsideForbiddenZone(pos) or not monsterPathIsSafe(root.Position, pos) then return false end
-        return farmLootPathClear(root.Position, pos, LocalPlayer.Character, obj)
-    end
-    -- Touch-collect only: event/boss loot + (during event window) any orb with Id.
-    -- Movement stays owned by the ground-walk controller; this loop never relocates the character.
-    local function farmWarpCollectLoot()
-        local character = LocalPlayer.Character
-        if not character then return end
-        local root = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
-        if not root then return end
-        local now = os.clock()
-        if farmOrbTouchAt > 0 and now - farmOrbTouchAt < 0.28 then return end
-        local eventActive = now < farmEventUntil
-        -- No chase movement in ground-walk mode: only collect loot already nearby.
-        local best, bestDist = nil, 14
-        for _, obj in ipairs(workspace:GetDescendants()) do
-            if obj:IsA("BasePart") and obj.Parent and obj.Parent ~= character then
-                if farmBadLootUntil[obj] and farmBadLootUntil[obj] > now then
-                    -- skip unreachable / rejected target
-                else
-                    local label = obj.Name .. " " .. (obj.Parent and obj.Parent.Name or "")
-                    local oid = farmOidOf(obj)
-                    local rejected = oid and farmRejectUntil[oid] and farmRejectUntil[oid] > now
-                    local nameHit = farmIsLootName(label)
-                    local eventOrb = eventActive and oid ~= nil
-                    if not rejected and (nameHit or eventOrb) and farmLootReachable(obj, root) then
-                        local d = (obj.Position - root.Position).Magnitude
-                        if d < bestDist and d > 0.5 then
-                            best, bestDist = obj, d
-                        end
-                    end
-                end
-            end
-        end
-        if not best then return end
-        -- Touch / firetouch only when already close enough; do not chase by teleport.
-        if (best.Position - root.Position).Magnitude <= 14
-            and not monsterPointInsideForbiddenZone(best.Position)
-            and monsterPathIsSafe(root.Position, best.Position) then
-            pcall(function()
-                if firetouchinterest then
-                    firetouchinterest(root, best, 0)
-                    firetouchinterest(root, best, 1)
-                end
-            end)
-            local oid = farmOidOf(best)
-            if type(oid) == "number" then
-                farmLastCollectIds = { oid }
-                farmPendingCollectAt = now
-                pcall(function()
-                    local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
-                    local col = folder and folder:FindFirstChild("Collect")
-                    if col then col:FireServer({ oid }) end
-                end)
-            end
-        end
-        farmOrbTouchAt = now
-    end
-    -- Listen Shout / CollectReject / Gain from AntRemotes
-    -- Gain = server confirms reward (after Collect success or combat); never FireServer
-    task.spawn(function()
-        local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
-            or (function()
-                local ok, f = pcall(function() return ReplicatedStorage:WaitForChild("AntRemotes", 8) end)
-                return ok and f or nil
-            end)()
-        if not folder then return end
-        local shout = folder:FindFirstChild("Shout")
-        if shout and shout:IsA("RemoteEvent") then
-            trackConnection(shout.OnClientEvent:Connect(function(msg)
-                local s = string.lower(tostring(msg or ""))
-                local now = os.clock()
-                if string.find(s, "mantis", 1, true)
-                    or string.find(s, "appeared", 1, true)
-                    or string.find(s, "treasure", 1, true)
-                    or string.find(s, "chest", 1, true)
-                    or string.find(s, "stampede", 1, true)
-                    or string.find(s, "queen is fed", 1, true)
-                    or string.find(s, "rain", 1, true)
-                    or string.find(s, "golden", 1, true) then
-                    farmEventUntil = math.max(farmEventUntil, now + 95)
-                    monsterScanDirty = true
-                    monsterNextSelectAt = 0
-                    monsterNoticeText = "EVENT/BOSS: " .. string.sub(tostring(msg or ""), 1, 48)
-                    monsterNoticeUntil = now + 5
-                end
-            end))
-        end
-        local reject = folder:FindFirstChild("CollectReject")
-        if reject and reject:IsA("RemoteEvent") then
-            trackConnection(reject.OnClientEvent:Connect(function()
-                local now = os.clock()
-                for _, oid in ipairs(farmLastCollectIds) do
-                    farmRejectUntil[oid] = now + 60
-                end
-                if farmLootChaseBest then
-                    farmBadLootUntil[farmLootChaseBest] = now + 60
-                end
-                farmLastCollectIds = {}
-                farmPendingCollectAt = 0
-                farmLootChaseStart, farmLootChaseDist, farmLootChaseBest = 0, math.huge, nil
-            end))
-        end
-        -- Gain: successful reward. Clear reject blacklist for pending collect ids.
-        local gain = folder:FindFirstChild("Gain")
-        if gain and gain:IsA("RemoteEvent") then
-            trackConnection(gain.OnClientEvent:Connect(function(...)
-                local now = os.clock()
-                farmGainCount = farmGainCount + 1
-                farmLastGainAt = now
-                -- If we just fired Collect, treat Gain as success for those orb ids
-                if farmPendingCollectAt > 0 and (now - farmPendingCollectAt) <= 2.5 then
-                    for _, oid in ipairs(farmLastCollectIds) do
-                        farmRejectUntil[oid] = nil
-                    end
-                    if farmLootChaseBest then
-                        farmBadLootUntil[farmLootChaseBest] = nil
-                    end
-                    farmLastCollectIds = {}
-                    farmPendingCollectAt = 0
-                    farmLootChaseStart, farmLootChaseDist, farmLootChaseBest = 0, math.huge, nil
-                end
-                -- lightweight status pulse (does not spam long)
-                if monsterNoticeUntil < now then
-                    monsterNoticeText = "GAIN +" .. tostring(farmGainCount)
-                    monsterNoticeUntil = now + 1.2
-                end
-            end))
-        end
-    end)
+    -- Monster ground-walk intentionally has no auto-loot collector.
+    -- Touch/Collect remotes are disabled because the server may reposition or
+    -- lift the character while resolving an item pickup.
     task.spawn(function()
         -- Ground-walk Monster: only fire the attack skill.  AntRemotes.Move is
         -- a game movement skill and can teleport/lift the character, so it is
@@ -4537,7 +4347,6 @@ local okMonster, errMonster = pcall(function()
                         nextBite = now + 0.05  -- retry soon until ready
                     end
                 end
-                farmWarpCollectLoot()
             end
             task.wait(0.05)
         end
