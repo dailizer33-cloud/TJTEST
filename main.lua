@@ -3199,10 +3199,8 @@ local okMonster, errMonster = pcall(function()
     local monsterScanDirty = true
     local monsterLastScan = 0
     local monsterCurrent = nil
-    local monsterHome = nil
     local monsterOwner = nil
     local monsterLastRoot = nil
-    local monsterHiddenCharacter = nil
     local monsterPlatform = nil
     local monsterLastAttack = 0
     local monsterNextSelectAt = 0
@@ -4135,7 +4133,8 @@ local okMonster, errMonster = pcall(function()
       self:SetState("OFF", "stop")
       monsterLastMoveAt = 0
     end
-    -- Fly is owned only during a confirmed boss target phase.
+    -- Monster ground-walk never enables Fly. Disable any stale Monster Fly state
+    -- left by an earlier script instance before continuing with Humanoid:Move.
     local monsterBossFlyOwned = false
     local monsterBossFlyCharacter = nil
     local function setMonsterBossFly(enabled, character)
@@ -4154,11 +4153,8 @@ local okMonster, errMonster = pcall(function()
             end
             return false
         end
-        if monsterBossFlyOwned then
-            -- Only turn Fly off if this Monster controller explicitly turned it on.
-            pcall(function() remote:FireServer(false) end)
-            print("[TAYJAY MONSTER] Fly OFF: boss engagement ended")
-        end
+        pcall(function() remote:FireServer(false) end)
+        if monsterBossFlyOwned then print("[TAYJAY MONSTER] Fly OFF: boss engagement ended") end
         monsterBossFlyOwned = false
         monsterBossFlyCharacter = nil
         return true
@@ -4170,12 +4166,10 @@ local okMonster, errMonster = pcall(function()
       local target = monsterCurrent
       local targetRoot = target and target.root
       if not targetRoot or not targetRoot.Parent then
-         setMonsterBossFly(false, LocalPlayer.Character)
          return
       end
       local character = LocalPlayer.Character
       if not character or character ~= monsterOwner then
-         setMonsterBossFly(false, character)
          return
       end
       local myRoot = character:FindFirstChild("HumanoidRootPart")
@@ -4183,7 +4177,6 @@ local okMonster, errMonster = pcall(function()
       -- Ground-walk only: follow the target's horizontal position like a normal
       -- Android touch player. Boss fly, orbit, dodge destinations and hop warps
       -- are intentionally disabled in this mode.
-      setMonsterBossFly(false, character)
       local destination = CFrame.new(targetRoot.Position)
       MonsterMove:SetState("TRACKING", target.name or "TRACKING")
       local nowClock = os.clock()
@@ -4264,19 +4257,10 @@ local okMonster, errMonster = pcall(function()
         monsterNoclipList = {}
         if MonsterMove then pcall(function() MonsterMove:Stop() end) end
         monsterRestoreCollision()
-        if monsterHiddenCharacter then
-            setInvisibility(monsterHiddenCharacter, false)
-            monsterHiddenCharacter = nil
-        end
         local character = LocalPlayer.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
-        if returnHome ~= false and monsterHome and monsterOwner == character and root then
-            root.Anchored = false
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            root.CFrame = monsterHome
-        end
-        monsterHome = nil
+        -- Never return to a saved home position: stopping Monster must not warp.
+        if root then root.Anchored = false end
         monsterOwner = nil
         monsterWarpWasOn = false
         destroyMonsterPlatform()
@@ -4618,8 +4602,8 @@ local okMonster, errMonster = pcall(function()
         end
         if monsterWarpStarting then return end
         monsterWarpStarting = true
-        -- Atomically take movement ownership. The previous WARP owner must return
-        -- home, disconnect both physics writers and restore collision before this succeeds.
+        -- Atomically take movement ownership. The previous WARP owner must stop
+        -- and release both physics writers before this succeeds.
         setMonsterPanelStatus("👾 MONSTER WARP: SWITCHING", "กำลังหยุด WARP และคืนค่า Collision ก่อนเริ่ม...", 0, 1)
         local movementReady = _tjMovementController
             and _tjMovementController:Acquire("MONSTER", function(previous)
@@ -4647,7 +4631,7 @@ local okMonster, errMonster = pcall(function()
         monsterSpeedCharacter = character
         setMonsterShiftLock(true, character)
         states.MonsterWarp = true
-        monsterHome = root.CFrame
+        setMonsterBossFly(false, character)
         monsterOwner = character
         monsterCurrent = nil
         monsterLastRoot = nil
@@ -4670,10 +4654,6 @@ local okMonster, errMonster = pcall(function()
         monsterCurrent = nil
         monsterLastRoot = nil
         monsterNextSelectAt = 0
-        if monsterHiddenCharacter then
-            setInvisibility(monsterHiddenCharacter, false)
-            monsterHiddenCharacter = nil
-        end
         refreshMonsterFilterUI()
         updateMonsterWarpVisual()
         if states.MonsterWarp then
@@ -5070,7 +5050,7 @@ trackConnection(orbitBtn.Activated:Connect(function()
                                 end
                             end
                         elseif now >= monsterNextSelectAt then
-                            local origin = monsterHome and monsterHome.Position or myRoot.Position
+                            local origin = myRoot.Position
                             target = nearestMonster(origin, nil)
                             monsterCurrent = target
                             monsterNextSelectAt = now + 0.3
@@ -5100,11 +5080,6 @@ trackConnection(orbitBtn.Activated:Connect(function()
                         end
                         if alive then
                             local hp, maxHp = target.health, target.maxHealth
-                            if monsterHiddenCharacter ~= character then
-                                if monsterHiddenCharacter then setInvisibility(monsterHiddenCharacter, false) end
-                                setInvisibility(character, true)
-                                monsterHiddenCharacter = character
-                            end
                             monsterDisableCollision(character)
                             if myRoot.Anchored then myRoot.Anchored = false end
                             if myHumanoid.Sit then myHumanoid.Sit = false end
@@ -5147,10 +5122,6 @@ trackConnection(orbitBtn.Activated:Connect(function()
                                 hp, maxHp
                             )
                         else
-                            if monsterHiddenCharacter then
-                                setInvisibility(monsterHiddenCharacter, false)
-                                monsterHiddenCharacter = nil
-                            end
                             -- No monster found: hold the current position and keep scanning.
                             -- Do not warp back to the saved start/home point; that can look
                             -- like a false target selection on large maps.

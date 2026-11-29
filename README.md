@@ -61,6 +61,7 @@ The current `main.lua` movement changes are intentionally limited to the isolate
 - Monster movement is now ground-walk only: it sends a horizontal direction through `Humanoid:Move()` like a normal touch player.
 - Monster no longer uses movement-time `CFrame` writes, hop warps, velocity resets, boss Fly, orbit destinations, or dodge destinations.
 - Monster loot handling is touch-collect only: it scans for reachable loot within 14 studs and never chases, unsticks, or teleports toward loot.
+- Monster no longer hides the local character, returns to a saved home CFrame when stopping, or sends boss-Fly shutdown remotes every follow tick.
 - Removed Desktop Shift Lock (`MouseBehavior` / `MouseIconEnabled`) and kept only the Android shoulder-camera offset.
 - Removed random movement noise from Monster virtual-joystick direction calculation.
 - Removed idle sway and bounce, which wrote extra `HumanoidRootPart.CFrame` updates while standing still.
@@ -91,7 +92,7 @@ Do not lower update rates or remove safety checks blindly. The next pass should 
 1. Add lightweight, throttled timing counters around target discovery, forbidden-zone checks, raycasts, movement writes, animation-track lookup, and UI/ESP refreshes. Avoid per-frame console printing.
 2. Compare Monster OFF versus Monster ON in the same location, then compare normal-target and boss-target behavior. Record whether the hitch is continuous or occurs during scans/target switches.
 3. Inspect all active Heartbeat, RenderStepped/PreRender, and task loops for duplicate writers, unbounded work, repeated descendant enumeration, and connections that survive StopAll.
-4. Inspect whether Fly, Shift Lock, boss positioning, or animation handling creates additional work during boss combat; keep boss-only Fly and rear positioning intact unless evidence identifies a specific fault.
+4. Inspect whether Fly, Shift Lock, or animation handling creates additional work during boss combat; Monster ground-walk intentionally keeps boss Fly and rear positioning disabled.
 5. Use the measurements to change one hot path at a time, then repeat the same Delta test sequence. Preserve Safe Zone/Dungeon fail-closed behavior throughout.
 
 No further performance optimization is claimed until the next Delta test confirms a measurable improvement without breaking target safety or StopAll cleanup.
