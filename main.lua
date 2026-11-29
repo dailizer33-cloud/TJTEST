@@ -4329,9 +4329,6 @@ local okMonster, errMonster = pcall(function()
     end)
 
 
-    -- Monster ground-walk intentionally has no auto-loot collector.
-    -- Touch/Collect remotes are disabled because the server may reposition or
-    -- lift the character while resolving an item pickup.
     task.spawn(function()
         -- Ground-walk Monster: only fire the attack skill.  AntRemotes.Move is
         -- a game movement skill and can teleport/lift the character, so it is
