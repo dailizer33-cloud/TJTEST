@@ -49,3 +49,13 @@ Do not enable production Auto Farm/Warp based on this scaffold alone.
 - Desktop: uses `MouseBehavior.LockCenter` and restores the prior mouse behavior/icon state.
 - Touch devices: applies a shoulder-camera `Humanoid.CameraOffset` without a per-frame camera loop, then restores the previous offset.
 - Source/Raw GitHub parity checked. Runtime behavior still requires Delta testing.
+
+## Active change — Monster hitch / freeze reduction (approved)
+
+- Scope: isolated test branch only; do not modify NEWTJ production.
+- Remove duplicate Safe Zone path sampling between the movement step and movement adapter while preserving fail-closed zone/dungeon protection.
+- Reduce Monster movement update frequency to a mobile-friendly rate and keep target-follow/scan work separate from position writes.
+- Reduce repeated forbidden-zone point checks using safe cached zone-part data; do not bypass Safe Zone/Dungeon checks.
+- Reduce full Workspace/PlayerGui scanning and cache animation-track lookups where safe.
+- Preserve boss rear positioning, boss-only Fly, Shift Lock behavior, target filtering, and existing UI/commands.
+- Validation: source inspection, static consistency checks, and raw GitHub parity; Roblox Delta runtime must still be tested separately.
