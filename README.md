@@ -5,10 +5,15 @@ This repository is an isolated test area. No files in `NEWTJ` are changed by thi
 ## Current state
 
 - Branch: `test/safe-zone-dungeon-guard`
-- Module: `src/safety/target_guard.lua`
+- Delta test build: `main.lua` (safety patch applied to the NEWTJ baseline snapshot).
+- Reusable guard module: `src/safety/target_guard.lua`
 - Scope: reject display/sign decoys, Safe Zone targets, Dungeon targets, and targets whose raycast route is obstructed.
-- Integration status: **not connected to NEWTJ main.lua**.
-- Runtime status: **not yet tested in Roblox Delta**.
+- Integration status: **isolated test copy only**; NEWTJ production `main` remains unchanged.
+- Runtime status: **not yet tested in Roblox Delta**. Treat this as a test build, not a proven-safe production release.
+
+## Delta test command
+
+`loadstring(game:HttpGet("https://raw.githubusercontent.com/dailizer33-cloud/TJTEST/test/safe-zone-dungeon-guard/main.lua"))()`
 
 ## Integration contract
 
