@@ -193,6 +193,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do task.wait(0.1); LocalPlayer = Players.LocalPlayer end
+
+-- Movement input is limited to Delta on Android touch devices.
+-- Fail closed when the runtime cannot identify the platform.
+local function _tjIsAndroidTouch()
+    local ok, platform = pcall(function()
+        return UserInputService:GetPlatform()
+    end)
+    return ok and platform == Enum.Platform.Android and UserInputService.TouchEnabled == true
+end
+
 local PlaceId = game.PlaceId
 -- =========================================================
 -- 🔴 100% BULLETPROOF GUI PARENTING
@@ -1709,12 +1719,12 @@ end))
 do -- [TAYJAY LOCAL-LIMIT FIX 4/8]
 local function beginVerticalHold(button, direction)
     local began = button.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        if _tjIsAndroidTouch() and input.UserInputType == Enum.UserInputType.Touch then
             setVerticalInput(direction)
         end
     end)
     local ended = button.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        if _tjIsAndroidTouch() and input.UserInputType == Enum.UserInputType.Touch then
             if verticalInput == direction then setVerticalInput(0) end
         end
     end)
@@ -1723,6 +1733,7 @@ local function beginVerticalHold(button, direction)
 end
 local function toggleFlyState()
     -- Fly may be toggled while Warp/MM2 movement is active.
+    if not _tjIsAndroidTouch() then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -3224,19 +3235,7 @@ local okMonster, errMonster = pcall(function()
     local MONSTER_VJOY_DEADZONE = 0.12      -- ignore tiny direction noise
     local MONSTER_VJOY_SMOOTH = 0.28        -- 0=snappy 1=very smooth (lerp alpha)
     local MONSTER_VJOY_MOVE_EPS = 0.04      -- only re-send Move if dir changed
-    local MONSTER_VJOY_FACE_DOT = 0.88      -- re-face when look drifts below this
-    local MONSTER_VJOY_FACE_CD = 0.12       -- min seconds between face writes
-    -- HUMAN-LIKE MOVEMENT: natural sway and smooth transitions
-    local MONSTER_IDLE_SWAY_AMOUNT = 0.3    -- subtle side-to-side sway when idle (studs)
-    local MONSTER_IDLE_SWAY_SPEED = 0.8     -- sway oscillation speed (rad/s)
-    local MONSTER_IDLE_BOUNCE_AMOUNT = 0.15 -- subtle up-down bounce when idle (studs)
-    local MONSTER_IDLE_BOUNCE_SPEED = 1.2   -- bounce oscillation speed (rad/s)
-    local MONSTER_FACE_SMOOTH_SPEED = 4.0   -- smoother facing rotation (lower = smoother)
-    local MONSTER_MOVEMENT_NOISE = 0.05     -- subtle randomness in movement direction
     local monsterLastMoveAt = 0
-    local monsterLastFaceAt = 0
-    local monsterIdleSwayPhase = math.random() * 2 * math.pi
-    local monsterIdleBouncePhase = math.random() * 2 * math.pi
     local monsterSavedWalkSpeed = nil
     local monsterSpeedCharacter = nil
     local monsterAppliedWalkSpeed = nil
@@ -4154,23 +4153,12 @@ local okMonster, errMonster = pcall(function()
          return false, "no-humanoid"
       end
 
-      -- Add subtle movement noise for more natural, human-like movement
-      local nowTime = os.clock()
-      local movementNoise = MONSTER_MOVEMENT_NOISE
-      
       local raw = Vector3.zero
       if horizDist > MONSTER_VJOY_DEADZONE then
          raw = horiz.Unit
          if horizDist < 4 then
             local t = math.clamp((horizDist - MONSTER_VJOY_DEADZONE) / (4 - MONSTER_VJOY_DEADZONE), 0, 1)
             raw = raw * t
-         end
-         -- Add subtle randomness to movement direction
-         if movementNoise > 0 then
-            local noiseX = (math.random() - 0.5) * movementNoise * 2
-            local noiseZ = (math.random() - 0.5) * movementNoise * 2
-            raw = raw + Vector3.new(noiseX, 0, noiseZ)
-            raw = raw.Unit * math.clamp(raw.Magnitude, 0, 1)
          end
       end
 
@@ -4184,61 +4172,6 @@ local okMonster, errMonster = pcall(function()
       -- คำสั่งเดินเดียว: ส่งทุกเฟรม (เดิมส่งเฉพาะตอนทิศทางเปลี่ยน ทำให้ตัวละครยืนนิ่ง)
       _tjMovementController:Walk("MONSTER", hum, monsterVjoyDirSmoothed)
       monsterVjoyLastSent = monsterVjoyDirSmoothed
-
-      -- Smooth facing with gradual rotation (no snapping)
-      if horizDist > 1.0 and now - monsterLastFaceAt >= MONSTER_VJOY_FACE_CD then
-         local want = horiz.Unit
-         local flatLook = Vector3.new(current.LookVector.X, 0, current.LookVector.Z)
-         if flatLook.Magnitude > 0.05 then
-            local dot = flatLook.Unit:Dot(want)
-            if dot < MONSTER_VJOY_FACE_DOT then
-               -- Calculate smooth rotation instead of direct snap
-               local currentLook = flatLook.Unit
-               local targetLook = want
-               local angle = math.acos(math.clamp(dot, -1, 1))
-               local smoothAngle = angle * math.min(MONSTER_FACE_SMOOTH_SPEED * dt, 1)
-               
-               -- Slerp (spherical interpolation) for smooth rotation
-               local sinAngle = math.sin(smoothAngle)
-               local cosAngle = math.cos(smoothAngle)
-               local perp = currentLook:Cross(targetLook)
-               if perp.Magnitude > 0.001 then
-                  perp = perp.Unit
-               end
-               local newLook = currentLook * cosAngle + perp * sinAngle + targetLook * (1 - cosAngle)
-               
-               local face = from + newLook
-               ResourceManager:RecordWrite("MonsterWarp", "Position")
-               myRoot.CFrame = CFrame.lookAt(from, Vector3.new(face.X, from.Y, face.Z))
-               monsterLastFaceAt = now
-               monsterLastMoveAt = now
-            end
-         end
-      end
-
-      -- Add natural idle sway and bounce when standing still (no movement input)
-      if monsterVjoyDirSmoothed.Magnitude < 0.01 and horizDist < 2.0 then
-         -- Update idle animation phases
-         monsterIdleSwayPhase = monsterIdleSwayPhase + MONSTER_IDLE_SWAY_SPEED * dt
-         monsterIdleBouncePhase = monsterIdleBouncePhase + MONSTER_IDLE_BOUNCE_SPEED * dt
-         
-         -- Calculate sway and bounce offsets
-         local swayOffset = math.sin(monsterIdleSwayPhase) * MONSTER_IDLE_SWAY_AMOUNT
-         local bounceOffset = math.sin(monsterIdleBouncePhase) * MONSTER_IDLE_BOUNCE_AMOUNT
-         
-         -- Apply subtle position offset for natural idle movement
-         if now - monsterLastMoveAt > 0.5 then  -- Only apply after standing for a moment
-            local swayVec = current.LookVector:Cross(Vector3.new(0, 1, 0)) * swayOffset
-            local newPos = from + swayVec + Vector3.new(0, bounceOffset, 0)
-            
-            ResourceManager:RecordWrite("MonsterWarp", "Position")
-            myRoot.CFrame = CFrame.new(newPos) * (current - current.Position)
-         end
-      else
-         -- Reset phases when moving
-         monsterIdleSwayPhase = math.random() * 2 * math.pi
-         monsterIdleBouncePhase = math.random() * 2 * math.pi
-      end
 
       return true, distance
     end
@@ -4361,26 +4294,17 @@ local okMonster, errMonster = pcall(function()
     local monsterShiftLockActive = false
     local monsterShiftLockCharacter = nil
     local monsterShiftLockSavedCameraOffset = nil
-    local monsterShiftLockSavedMouseBehavior = nil
-    local monsterShiftLockSavedMouseIcon = nil
     local function setMonsterShiftLock(enabled, character)
         if enabled then
             if monsterShiftLockActive then return true end
+            if not _tjIsAndroidTouch() then return false end
             character = character or LocalPlayer.Character
             local humanoid = character and character:FindFirstChildOfClass("Humanoid")
             monsterShiftLockCharacter = character
             if humanoid then
                 monsterShiftLockSavedCameraOffset = humanoid.CameraOffset
-                if UserInputService.TouchEnabled then
-                    -- Mobile shoulder-camera equivalent; no per-frame camera loop.
-                    humanoid.CameraOffset = Vector3.new(1.5, 0, 0)
-                end
-            end
-            if not UserInputService.TouchEnabled then
-                monsterShiftLockSavedMouseBehavior = UserInputService.MouseBehavior
-                monsterShiftLockSavedMouseIcon = UserInputService.MouseIconEnabled
-                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-                UserInputService.MouseIconEnabled = false
+                -- Android shoulder-camera equivalent; no per-frame camera loop.
+                humanoid.CameraOffset = Vector3.new(1.5, 0, 0)
             end
             monsterShiftLockActive = true
             return true
@@ -4391,21 +4315,9 @@ local okMonster, errMonster = pcall(function()
         if humanoid and monsterShiftLockSavedCameraOffset ~= nil then
             pcall(function() humanoid.CameraOffset = monsterShiftLockSavedCameraOffset end)
         end
-        if not UserInputService.TouchEnabled then
-            pcall(function()
-                if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-                    UserInputService.MouseBehavior = monsterShiftLockSavedMouseBehavior or Enum.MouseBehavior.Default
-                end
-                if monsterShiftLockSavedMouseIcon ~= nil then
-                    UserInputService.MouseIconEnabled = monsterShiftLockSavedMouseIcon
-                end
-            end)
-        end
         monsterShiftLockActive = false
         monsterShiftLockCharacter = nil
         monsterShiftLockSavedCameraOffset = nil
-        monsterShiftLockSavedMouseBehavior = nil
-        monsterShiftLockSavedMouseIcon = nil
         return true
     end
     stopMonsterWarp = function(returnHome)
@@ -4865,6 +4777,10 @@ local okMonster, errMonster = pcall(function()
     local function startMonsterWarp()
         if states.MonsterWarp then
             stopMonsterWarp(true)
+            return
+        end
+        if not _tjIsAndroidTouch() then
+            setMonsterPanelStatus("👾 MONSTER WARP: ANDROID ONLY", "ต้องใช้ Delta บน Android touch tablet", 0, 1)
             return
         end
         if monsterWarpStarting then return end

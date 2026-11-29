@@ -46,9 +46,30 @@ Do not enable production Auto Farm/Warp based on this scaffold alone.
 ## Implemented test update — Monster Shift Lock
 
 - Shift Lock activates when Monster starts and is restored when Monster stops.
-- Desktop: uses `MouseBehavior.LockCenter` and restores the prior mouse behavior/icon state.
-- Touch devices: applies a shoulder-camera `Humanoid.CameraOffset` without a per-frame camera loop, then restores the previous offset.
-- Source/Raw GitHub parity checked. Runtime behavior still requires Delta testing.
+- Delta Android touch only: applies a shoulder-camera `Humanoid.CameraOffset` without a per-frame camera loop, then restores the previous offset.
+- Desktop mouse lock, mouse icon handling, and the related saved-state fields were removed.
+- Runtime behavior still requires testing in Delta on an Android tablet.
+
+## Implemented update — Delta Android tablet movement simplification
+
+The current `main.lua` movement changes are intentionally limited to the isolated test branch:
+
+- Added a single Android touch platform check using `UserInputService:GetPlatform()` and `Enum.Platform.Android`.
+- Fly can be toggled only when the runtime is Android with touch input.
+- Fly vertical controls accept Touch input only; MouseButton1 is no longer used for Fly.
+- Monster Warp refuses to start when the runtime is not Android touch.
+- Removed Desktop Shift Lock (`MouseBehavior` / `MouseIconEnabled`) and kept only the Android shoulder-camera offset.
+- Removed random movement noise from Monster virtual-joystick direction calculation.
+- Removed idle sway and bounce, which wrote extra `HumanoidRootPart.CFrame` updates while standing still.
+- Removed the additional Monster facing Slerp `CFrame` writer; normal Humanoid autorotation remains enabled.
+- Preserved Safe Zone/Dungeon checks, movement ownership, WalkSpeed restoration, CameraOffset restoration, and STOP ALL cleanup.
+
+### Scope and limitations
+
+- This update does not redesign every movement writer in the file. Player WARP, MM2 follow, loot unstuck hops, and other direct position writers remain separate paths.
+- The Android gate fails closed when platform detection is unavailable; this avoids accidentally enabling the movement path on an unsupported device.
+- No claim is made that stuttering is fully fixed until the same test is run in Delta on the target Android tablet.
+- `git diff --check` passed after the source update. No Luau compiler or Roblox runtime is available in this environment.
 
 ## Implemented test update — Monster hitch / freeze reduction (current baseline)
 
