@@ -4015,9 +4015,8 @@ local okMonster, errMonster = pcall(function()
         end
     end
     -- =========================================================
-    -- MonsterMove (Phase 1+2): soft anti-kick movement adapter
-    -- Preserves boss stance, orbit grow, and auto-dodge destinations
-    -- but applies hop clamp + lerp instead of hard CFrame every frame.
+    -- MonsterMove: Android ground-walk movement adapter.
+    -- Uses Humanoid:Move only; no positional warp or aerial movement.
     -- =========================================================
     local MonsterMove = {
       State = "OFF", -- OFF | TRACKING | ORBIT | DODGING | BOSS
@@ -4074,19 +4073,19 @@ local okMonster, errMonster = pcall(function()
       end
       return hum
     end
+    -- Android ground-walk mode: use Humanoid:Move as the only Monster movement writer.
+    -- No CFrame hop, TranslateBy, velocity reset, or aerial movement is allowed here.
     local function monsterSoftApply(myRoot, desiredCF, character, targetModel, dt, aerial, allowWarp)
       local now = os.clock()
       dt = tonumber(dt) or 0.016
       if dt <= 0 then dt = 0.016 elseif dt > 0.1 then dt = 0.1 end
-      local current = myRoot.CFrame
-      local from = current.Position
+      local from = myRoot.Position
       local desiredPos = desiredCF.Position
       local delta = desiredPos - from
-      local distance = delta.Magnitude
       local horiz = Vector3.new(delta.X, 0, delta.Z)
       local horizDist = horiz.Magnitude
-      -- If the player is already inside a forbidden zone, release automation
-      -- ownership and let the player walk out manually. Never StopWalk here.
+
+      -- If already inside a forbidden zone, release automation and let the player walk out.
       if monsterPointInsideForbiddenZone(from) then
          monsterVjoyDirSmoothed = Vector3.zero
          monsterVjoyLastSent = Vector3.zero
@@ -4099,59 +4098,9 @@ local okMonster, errMonster = pcall(function()
          pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
          return false, "forbidden-zone"
       end
+
       local hum = monsterEnsureWalkSpeed(character)
-
-      if aerial then
-         if now - monsterLastMoveAt < MONSTER_MOVE_COOLDOWN then
-            return false, "cooldown"
-         end
-         monsterVjoyDirSmoothed = Vector3.zero
-         monsterVjoyLastSent = Vector3.zero
-         local hop = math.min(distance, MONSTER_WARP_MAX_HOP)
-         if hop > 0.05 and delta.Magnitude > 1e-4 then
-            local dest = from + delta.Unit * hop
-            ResourceManager:RecordWrite("MonsterWarp", "Velocity")
-            local v = myRoot.AssemblyLinearVelocity
-            myRoot.AssemblyLinearVelocity = Vector3.new(0, math.max(v.Y, 0) * 0.35, 0)
-            myRoot.AssemblyAngularVelocity = Vector3.zero
-            ResourceManager:RecordWrite("MonsterWarp", "Position")
-            myRoot.CFrame = CFrame.new(dest) * (current - current.Position)
-            monsterLastMoveAt = now
-         end
-         if hum then _tjMovementController:Walk("MONSTER", hum, Vector3.zero) end
-         return true, distance
-      end
-
-      -- FAR hop only for boss/event (WARP_BOSS_EVENT_ONLY); normal mobs use joystick only
-      if allowWarp and horizDist > MONSTER_FAR_HOP then
-         if now - monsterLastMoveAt < MONSTER_MOVE_COOLDOWN then
-            return false, "cooldown"
-         end
-         monsterVjoyDirSmoothed = Vector3.zero
-         monsterVjoyLastSent = Vector3.zero
-         local hop = math.min(horizDist, MONSTER_WARP_MAX_HOP)
-         local step = horiz.Unit * hop
-         local dest = from + step
-         if MONSTER_GROUND_STICK then
-            local gy = monsterGroundY(dest, { character, targetModel })
-            if math.abs(gy - dest.Y) < 18 then
-               dest = Vector3.new(dest.X, gy, dest.Z)
-            end
-         end
-         local face = dest + horiz.Unit
-         ResourceManager:RecordWrite("MonsterWarp", "Velocity")
-         myRoot.AssemblyLinearVelocity = Vector3.zero
-         myRoot.AssemblyAngularVelocity = Vector3.zero
-         ResourceManager:RecordWrite("MonsterWarp", "Position")
-         myRoot.CFrame = CFrame.lookAt(dest, Vector3.new(face.X, dest.Y, face.Z))
-         monsterLastMoveAt = now
-         if hum then _tjMovementController:Walk("MONSTER", hum, Vector3.zero) end
-         return true, distance
-      end
-
-      if not hum then
-         return false, "no-humanoid"
-      end
+      if not hum then return false, "no-humanoid" end
 
       local raw = Vector3.zero
       if horizDist > MONSTER_VJOY_DEADZONE then
@@ -4162,18 +4111,18 @@ local okMonster, errMonster = pcall(function()
          end
       end
 
-      local a = 1 - math.exp(-math.max(MONSTER_VJOY_SMOOTH, 0.05) * 60 * dt)
-      a = math.clamp(a, 0.08, 0.85)
-      monsterVjoyDirSmoothed = monsterVjoyDirSmoothed:Lerp(raw, a)
+      local alpha = 1 - math.exp(-math.max(MONSTER_VJOY_SMOOTH, 0.05) * 60 * dt)
+      alpha = math.clamp(alpha, 0.08, 0.85)
+      monsterVjoyDirSmoothed = monsterVjoyDirSmoothed:Lerp(raw, alpha)
       if monsterVjoyDirSmoothed.Magnitude < MONSTER_VJOY_DEADZONE * 0.5 then
          monsterVjoyDirSmoothed = Vector3.zero
       end
 
-      -- คำสั่งเดินเดียว: ส่งทุกเฟรม (เดิมส่งเฉพาะตอนทิศทางเปลี่ยน ทำให้ตัวละครยืนนิ่ง)
+      -- This is the only Monster movement command: equivalent to a ground joystick direction.
       _tjMovementController:Walk("MONSTER", hum, monsterVjoyDirSmoothed)
       monsterVjoyLastSent = monsterVjoyDirSmoothed
-
-      return true, distance
+      monsterLastMoveAt = now
+      return true, horizDist
     end
     function MonsterMove:SetState(state, message)
       if self.State ~= state or self.Message ~= message then
@@ -4231,55 +4180,14 @@ local okMonster, errMonster = pcall(function()
       end
       local myRoot = character:FindFirstChild("HumanoidRootPart")
       if not myRoot then return end
-      local destination = targetRoot.CFrame
-      local isBoss = target.reason == "boss-hud"
-      setMonsterBossFly(isBoss, character)
-      local orbiting = monsterOrbitOn and monsterFilterMode == "Monster" and not isBoss
+      -- Ground-walk only: follow the target's horizontal position like a normal
+      -- Android touch player. Boss fly, orbit, dodge destinations and hop warps
+      -- are intentionally disabled in this mode.
+      setMonsterBossFly(false, character)
+      local destination = CFrame.new(targetRoot.Position)
+      MonsterMove:SetState("TRACKING", target.name or "TRACKING")
       local nowClock = os.clock()
-      if monsterLastRoot ~= targetRoot then monsterEnterAt = nowClock end
-      local dodging = not isBoss and monsterDodgeOn and monsterFilterMode == "Monster" and nowClock < monsterDodgeUntil
-      if dodging then
-         monsterWasDodging = true
-      elseif monsterWasDodging then
-         monsterWasDodging = false
-         monsterEnterAt = nowClock
-      end
-      local moveState = "TRACKING"
-      if isBoss then
-         local tailOffset = math.max(2.5, (targetRoot.Size.Z * 0.5) + 1.25)
-         local rearPosition = targetRoot.Position - targetRoot.CFrame.LookVector * tailOffset
-         destination = CFrame.lookAt(rearPosition, targetRoot.Position)
-         moveState = "BOSS"
-      elseif orbiting then
-         local grow = math.clamp((nowClock - monsterEnterAt) / MONSTER_ENTER_SECONDS, 0, 1)
-         local angle = nowClock * MONSTER_ORBIT_SPEED
-         local radius = (MONSTER_ORBIT_RADIUS + math.sin(nowClock * 1.7) * MONSTER_ORBIT_BREATH) * grow
-         if radius > 0.15 then
-            local center = targetRoot.Position
-            local orbitPos = center + Vector3.new(
-                math.cos(angle) * radius,
-                math.sin(nowClock * 3.1) * MONSTER_ORBIT_BOB * grow,
-                math.sin(angle) * radius
-            )
-            destination = CFrame.lookAt(orbitPos, center)
-         end
-         moveState = "ORBIT"
-      end
-      if dodging then
-         destination = CFrame.new(targetRoot.Position + Vector3.new(0, MONSTER_DODGE_HEIGHT, 0))
-         moveState = "DODGING"
-      end
-      _tjMovementController:SetPositionLock("MONSTER", os.clock() + 0.3)
-      MonsterMove:SetState(moveState, target.name or moveState)
-      local aerial = isBoss or (moveState == "DODGING")
-      local allowWarp = isBoss
-        or (type(target.reason) == "string" and string.find(string.lower(target.reason), "event", 1, true) ~= nil)
-        or (type(target.name) == "string" and (
-              string.find(string.lower(target.name), "boss", 1, true) ~= nil
-              or string.find(string.lower(target.name), "event", 1, true) ~= nil
-              or string.find(string.lower(target.name), "queen", 1, true) ~= nil
-           ))
-      local applied, moveResult = monsterSoftApply(myRoot, destination, character, target.model, dt, aerial, allowWarp)
+      local applied, moveResult = monsterSoftApply(myRoot, destination, character, target.model, dt, false, false)
       if not applied and moveResult == "inside-forbidden-zone-exit-manually" then
          MonsterMove:SetState("BLOCKED", "EXIT SAFE ZONE MANUALLY")
          monsterNoticeText = "อยู่ในเขตห้าม: ปลดล็อกให้เดินออกเอง"
@@ -4547,47 +4455,18 @@ local okMonster, errMonster = pcall(function()
         if monsterPointInsideForbiddenZone(pos) or not monsterPathIsSafe(root.Position, pos) then return false end
         return farmLootPathClear(root.Position, pos, LocalPlayer.Character, obj)
     end
-    -- Soft unstuck when horizontal progress stalls (rocks / collisions)
-    local function farmTryUnstuck(root, character, now)
-        if not root then return end
-        local pos = root.Position
-        if not farmLastPos then
-            farmLastPos, farmLastPosAt = pos, now
-            return
-        end
-        local moved = (Vector3.new(pos.X, 0, pos.Z) - Vector3.new(farmLastPos.X, 0, farmLastPos.Z)).Magnitude
-        if moved > 3.5 then
-            farmLastPos, farmLastPosAt = pos, now
-            return
-        end
-        if now - farmLastPosAt < 2.2 or now < farmUnstuckAt then return end
-        farmUnstuckAt = now + 2.8
-        farmLastPos, farmLastPosAt = pos, now
-        local side = Vector3.new((math.random() - 0.5) * 2, 0, (math.random() - 0.5) * 2)
-        if side.Magnitude < 1e-3 then side = Vector3.new(1, 0, 0) end
-        side = side.Unit * 14
-        local dest = pos + side + Vector3.new(0, 10, 0)
-        if not monsterPathIsSafe(pos, dest) then return end
-        if not farmLootPathClear(pos, dest, character, nil) then return end
-        pcall(function()
-            ResourceManager:RecordWrite("MonsterWarp", "Position")
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.CFrame = CFrame.new(dest)
-        end)
-        monsterNoticeText = "ถอดติดหิน (unstuck hop)"
-        monsterNoticeUntil = now + 2.5
-    end
-    -- Warp-collect: event/boss loot + (during event window) any orb with Id; skip reject/unreachable
+    -- Touch-collect only: event/boss loot + (during event window) any orb with Id.
+    -- Movement stays owned by the ground-walk controller; this loop never relocates the character.
     local function farmWarpCollectLoot()
         local character = LocalPlayer.Character
         if not character then return end
         local root = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
         if not root then return end
         local now = os.clock()
-        farmTryUnstuck(root, character, now)
         if farmOrbTouchAt > 0 and now - farmOrbTouchAt < 0.28 then return end
         local eventActive = now < farmEventUntil
-        local best, bestDist = nil, eventActive and 120 or 90
+        -- No chase movement in ground-walk mode: only collect loot already nearby.
+        local best, bestDist = nil, 14
         for _, obj in ipairs(workspace:GetDescendants()) do
             if obj:IsA("BasePart") and obj.Parent and obj.Parent ~= character then
                 if farmBadLootUntil[obj] and farmBadLootUntil[obj] > now then
@@ -4607,54 +4486,8 @@ local okMonster, errMonster = pcall(function()
                 end
             end
         end
-        if not best then
-            farmLootChaseStart, farmLootChaseDist = 0, math.huge
-            return
-        end
-        -- abandon loot that never gets closer (stuck in geometry)
-        if farmLootChaseStart == 0 or best ~= farmLootChaseBest then
-            farmLootChaseStart, farmLootChaseDist, farmLootChaseBest = now, bestDist, best
-        elseif bestDist + 0.8 < farmLootChaseDist then
-            farmLootChaseDist = bestDist
-            farmLootChaseStart = now
-        elseif now - farmLootChaseStart > 4.5 then
-            farmBadLootUntil[best] = now + 45
-            local oid = farmOidOf(best)
-            if oid then farmRejectUntil[oid] = now + 45 end
-            farmLootChaseStart, farmLootChaseDist, farmLootChaseBest = 0, math.huge, nil
-            monsterNoticeText = "ข้ามของเข้าไม่ได้"
-            monsterNoticeUntil = now + 3
-            return
-        end
-        -- soft hop toward loot (anti-kick clamp); lift slightly to clear rocks
-        local from = root.Position
-        local delta = best.Position - from
-        local hop = math.min(delta.Magnitude, MONSTER_WARP_MAX_HOP)
-        if hop > 1.2 and delta.Magnitude > 1e-4 then
-            local dest = from + delta.Unit * hop
-            dest = Vector3.new(dest.X, math.max(dest.Y, from.Y + 1.5), dest.Z)
-            if not monsterPathIsSafe(from, dest) or not farmLootPathClear(from, dest, character, best) then
-                farmBadLootUntil[best] = now + 45
-                farmLootChaseStart, farmLootChaseDist, farmLootChaseBest = 0, math.huge, nil
-                monsterNoticeText = "ข้ามของ: เส้นทางเข้าเขตห้าม"
-                monsterNoticeUntil = now + 3
-                farmOrbTouchAt = now
-                return
-            end
-            if MONSTER_GROUND_STICK then
-                local gy = monsterGroundY(dest, { character })
-                if math.abs(gy - dest.Y) < 18 then
-                    dest = Vector3.new(dest.X, math.max(gy + 2.5, dest.Y), dest.Z)
-                end
-            end
-            pcall(function()
-                ResourceManager:RecordWrite("MonsterWarp", "Position")
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.CFrame = CFrame.new(dest, dest + Vector3.new(delta.X, 0, delta.Z))
-            end)
-            monsterLastMoveAt = now
-        end
-        -- touch / firetouch when close enough
+        if not best then return end
+        -- Touch / firetouch only when already close enough; do not chase by teleport.
         if (best.Position - root.Position).Magnitude <= 14
             and not monsterPointInsideForbiddenZone(best.Position)
             and monsterPathIsSafe(root.Position, best.Position) then
