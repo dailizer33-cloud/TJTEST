@@ -69,6 +69,8 @@ The current `main.lua` movement changes are intentionally limited to the isolate
 - Removed idle sway and bounce, which wrote extra `HumanoidRootPart.CFrame` updates while standing still.
 - Removed the additional Monster facing Slerp `CFrame` writer; normal Humanoid autorotation remains enabled.
 - Preserved Safe Zone/Dungeon checks, movement ownership, WalkSpeed restoration, CameraOffset restoration, and STOP ALL cleanup.
+- Added a per-execution session generation (`TAYJAY_SESSION_ID`); long-running loops use `_tjIsCurrentSession()` so loops from an older execute become stale even if a new run resets the shared stop flag.
+- STOP ALL now belongs to its captured session, remains available for the next re-execution to invoke, and no longer resets the stop guard from the bottom of the file.
 
 ### Scope and limitations
 

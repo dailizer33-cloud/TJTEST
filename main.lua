@@ -169,11 +169,18 @@ pcall(function()
         end
     end)
 end)
--- Re-execution safety: stop the previous TAYJAY session before replacing it.
--- STOP ALL sets this guard permanently for that session; reset it for the new run.
+-- Re-execution safety: advance the generation before replacing the previous session.
+-- Any old loop that checks _tjIsCurrentSession() becomes stale immediately.
+local _tjPreviousSessionId = tonumber(_G.TAYJAY_SESSION_ID) or 0
+local _tjSessionId = _tjPreviousSessionId + 1
+_G.TAYJAY_SESSION_ID = _tjSessionId
+local function _tjIsCurrentSession()
+    return _G.TAYJAY_SESSION_ID == _tjSessionId and _G.TAYJAY_STOPPED ~= true
+end
+-- Stop the previous TAYJAY session before replacing it.
 local _tjPreviousStopAll = _G.TAYJAY_STOP_ALL
 if type(_tjPreviousStopAll) == "function" then
-    pcall(_tjPreviousStopAll)
+    pcall(_tjPreviousStopAll, true)
 end
 _G.TAYJAY_STOPPED = false
 -- Catch synchronous startup failures and keep the error visible on-screen.
@@ -1222,7 +1229,7 @@ resourceMonitorText.TextWrapped = true
 resourceMonitorText.ZIndex = 101
 resourceMonitorText.Parent = resourceMonitorGui
 task.spawn(function()
-    while screenGui.Parent do
+    while screenGui.Parent and _tjIsCurrentSession() do
         local status = ResourceManager:GetStatus()
         local latest = status.latest
         local conflictLine = latest and ("Last: " .. latest.first .. " / " .. latest.second .. " (" .. latest.resource .. ")") or "No conflicts detected"
@@ -2274,7 +2281,7 @@ targetUnlockButton.Activated:Connect(function()
 end)
 updateTargetLockVisual()
 task.spawn(function()
-    while screenGui.Parent and task.wait(0.03) do
+    while screenGui.Parent and _tjIsCurrentSession() and task.wait(0.03) do
         if states.KillAura then
         else
         end
@@ -2750,7 +2757,7 @@ local shadowThread = task.spawn(function()
         end
         return true
     end
-    while screenGui.Parent do
+    while screenGui.Parent and _tjIsCurrentSession() do
         if warpRuntimeOwner and warpRuntimeOwner.Stopped then
             break
         end
@@ -4279,7 +4286,7 @@ local okMonster, errMonster = pcall(function()
         -- a game movement skill and can teleport/lift the character, so it is
         -- intentionally never called from this mode.
         local nextBite = 0
-        while screenGui.Parent and not _G.TAYJAY_STOPPED do
+        while screenGui.Parent and _tjIsCurrentSession() do
             if states.MonsterWarp and monsterFilterMode == "Monster" then
                 local now = os.clock()
                 if now >= nextBite then
@@ -4478,7 +4485,7 @@ local okMonster, errMonster = pcall(function()
     local evolveAutoLatched = false
     task.spawn(function()
         local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-        while not _G.TAYJAY_STOPPED do
+        while _tjIsCurrentSession() do
             local ready = false
             if states.MonsterWarp then
                 for _, obj in ipairs(playerGui:GetDescendants()) do
@@ -4563,7 +4570,7 @@ local okMonster, errMonster = pcall(function()
 local rebirthAutoLatched = false
 task.spawn(function()
     local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-    while not _G.TAYJAY_STOPPED do
+    while _tjIsCurrentSession() do
         local readyTextFound = false
         if states.MonsterWarp then
             for _, obj in ipairs(playerGui:GetDescendants()) do
@@ -4668,7 +4675,7 @@ trackConnection(orbitBtn.Activated:Connect(function()
             end
             task.wait(1.5)
             for attempt = 1, 8 do
-                if monsterResumeCancelled or _G.TAYJAY_STOPPED
+                if monsterResumeCancelled or not _tjIsCurrentSession()
                     or monsterResumeGeneration ~= myGeneration
                     or not monsterResumeLatched then return end
                 if states.MonsterWarp then
@@ -4708,7 +4715,7 @@ trackConnection(orbitBtn.Activated:Connect(function()
     -- Throttled scan/follow loop: no per-frame Workspace:GetDescendants() calls.
     task.spawn(function()
         local followAccumulator = 0
-        while screenGui.Parent do
+        while screenGui.Parent and _tjIsCurrentSession() do
             local dt = RunService.Heartbeat:Wait()
             if not states.MonsterWarp then
                 followAccumulator = 0
@@ -5519,7 +5526,7 @@ trackConnection(Players.PlayerRemoving:Connect(function(player)
     cleanupEspPlayer(player)
 end))
 task.spawn(function()
-    while screenGui.Parent do
+    while screenGui.Parent and _tjIsCurrentSession() do
         task.wait(0.75)
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer and player.Character then
@@ -5951,7 +5958,7 @@ do
         task.defer(updateMM2PlayerList)
     end))
     task.spawn(function()
-        while screenGui.Parent do
+        while screenGui.Parent and _tjIsCurrentSession() do
             task.wait(0.5)
             if mm2ESPEnabled then
                 updateMM2RoleESP()
@@ -5960,7 +5967,7 @@ do
         clearMM2RoleESP()
     end)
     task.spawn(function()
-        while screenGui.Parent do
+        while screenGui.Parent and _tjIsCurrentSession() do
             task.wait(1)
             updateMM2PlayerList()
         end
@@ -6335,7 +6342,7 @@ local function v70ApplyOptions()
     if not V70Perf.EnforceRunning then
         V70Perf.EnforceRunning = true
         task.spawn(function()
-            while V70Perf.Alive do
+            while V70Perf.Alive and _tjIsCurrentSession() do
                 task.wait(5)
                 if V70Perf.Alive and V70Perf.Enabled then
                     local activeOptions = V70Perf.Options
@@ -6904,10 +6911,8 @@ local function strengthenControlEdges(guiRoot)
 end
 strengthenControlEdges(screenGui)
 if getFPSGui() then strengthenControlEdges(getFPSGui()) end
--- Reset the per-execution guard on every script launch. Delta keeps _G across re-executions,
--- so a flag left true by the previous run would otherwise make STOP ALL a no-op on run 2.
-_G.TAYJAY_STOPPED = false
-_G.TAYJAY_STOP_ALL = function()
+_G.TAYJAY_STOP_ALL = function(forceReexecution)
+    if not forceReexecution and _G.TAYJAY_SESSION_ID ~= _tjSessionId then return end
     if _G.TAYJAY_STOPPED then return end
     _G.TAYJAY_STOPPED = true
     -- Release movement modes synchronously before their Owners cancel background loops.
@@ -7040,7 +7045,6 @@ _G.TAYJAY_STOP_ALL = function()
     _G.TAYJAY_MONSTER_STOP=nil
     _G.TAYJAY_MONSTER_PANEL_SET_VISIBLE=nil
     _G.TAYJAY_MONSTER_PANEL_GET_VISIBLE=nil
-    _G.TAYJAY_STOP_ALL=nil
     print("[TAYJAY] STOP ALL completed: features restored, connections disconnected, UI removed.")
 end
 if not screenGui or not screenGui.Parent then
