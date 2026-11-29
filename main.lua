@@ -4171,13 +4171,20 @@ local okMonster, errMonster = pcall(function()
       if not _tjMovementController or not _tjMovementController:IsOwner("MONSTER") then return end
       local target = monsterCurrent
       local targetRoot = target and target.root
-      if not targetRoot or not targetRoot.Parent then return end
+      if not targetRoot or not targetRoot.Parent then
+         setMonsterBossFly(false, LocalPlayer.Character)
+         return
+      end
       local character = LocalPlayer.Character
-      if not character or character ~= monsterOwner then return end
+      if not character or character ~= monsterOwner then
+         setMonsterBossFly(false, character)
+         return
+      end
       local myRoot = character:FindFirstChild("HumanoidRootPart")
       if not myRoot then return end
       local destination = targetRoot.CFrame
       local isBoss = target.reason == "boss-hud"
+      setMonsterBossFly(isBoss, character)
       local orbiting = monsterOrbitOn and monsterFilterMode == "Monster" and not isBoss
       local nowClock = os.clock()
       if monsterLastRoot ~= targetRoot then monsterEnterAt = nowClock end
