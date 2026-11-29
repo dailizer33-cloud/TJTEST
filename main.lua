@@ -3970,11 +3970,18 @@ local okMonster, errMonster = pcall(function()
       local distance = delta.Magnitude
       local horiz = Vector3.new(delta.X, 0, delta.Z)
       local horizDist = horiz.Magnitude
-      if not monsterPathIsSafe(from, desiredPos) then
-         local stopHumanoid = character and character:FindFirstChildOfClass("Humanoid")
-         if stopHumanoid then pcall(function() _tjMovementController:StopWalk(stopHumanoid) end) end
+      -- If the player is already inside a forbidden zone, release automation
+      -- ownership and let the player walk out manually. Never StopWalk here.
+      if monsterPointInsideForbiddenZone(from) then
          monsterVjoyDirSmoothed = Vector3.zero
          monsterVjoyLastSent = Vector3.zero
+         pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
+         return false, "inside-forbidden-zone-exit-manually"
+      end
+      if not monsterPathIsSafe(from, desiredPos) then
+         monsterVjoyDirSmoothed = Vector3.zero
+         monsterVjoyLastSent = Vector3.zero
+         pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
          return false, "forbidden-zone"
       end
       local hum = monsterEnsureWalkSpeed(character)
@@ -4178,9 +4185,17 @@ local okMonster, errMonster = pcall(function()
          destination = CFrame.new(targetRoot.Position + Vector3.new(0, MONSTER_DODGE_HEIGHT, 0))
          moveState = "DODGING"
       end
+      if monsterPointInsideForbiddenZone(myRoot.Position) then
+         -- Automation must not own/lock movement while the player exits a zone.
+         monsterVjoyDirSmoothed = Vector3.zero
+         monsterVjoyLastSent = Vector3.zero
+         pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
+         MonsterMove:SetState("BLOCKED", "EXIT SAFE ZONE MANUALLY")
+         monsterNoticeText = "อยู่ในเขตห้าม: ปลดล็อกให้เดินออกเอง"
+         monsterNoticeUntil = nowClock + 2.5
+         return
+      end
       if not monsterPathIsSafe(myRoot.Position, destination.Position) then
-         local humanoid = character:FindFirstChildOfClass("Humanoid")
-         if humanoid then pcall(function() _tjMovementController:StopWalk(humanoid) end) end
          monsterVjoyDirSmoothed = Vector3.zero
          monsterVjoyLastSent = Vector3.zero
          _tjMovementController:ClearPositionLock("MONSTER")
