@@ -3197,8 +3197,8 @@ local okMonster, errMonster = pcall(function()
     local monsterNextSelectAt = 0
     local monsterWarpWasOn = false
     local monsterWarpStarting = false
-    local MONSTER_SCAN_MIN_INTERVAL = 1.5 -- throttle full Workspace + PlayerGui scans on mobile
-    local MONSTER_FOLLOW_INTERVAL = 0.06
+    local MONSTER_SCAN_MIN_INTERVAL = 3.0 -- reduce full Workspace + PlayerGui scans on mobile
+    local MONSTER_FOLLOW_INTERVAL = 0.12
     local MONSTER_PLATFORM_SIZE = Vector3.new(16, 1, 16)
     local MONSTER_FEET_DROP = 3
     local MONSTER_STUCK_SECONDS = 10   -- HP ไม่เปลี่ยนนานเท่านี้ = ตีไม่เข้า (ของตกแต่ง/อมตะ/เข้าไม่ถึง) → ข้าม
@@ -3494,7 +3494,7 @@ local okMonster, errMonster = pcall(function()
         local delta = toPosition - fromPosition
         local distance = delta.Magnitude
         local steps = math.max(1, math.ceil(distance / 3))
-        for index = 0, steps do
+        for index = 1, steps do
             local sample = fromPosition + delta * (index / steps)
             if monsterPointInsideForbiddenZone(sample) then return false end
         end
@@ -4220,25 +4220,6 @@ local okMonster, errMonster = pcall(function()
          destination = CFrame.new(targetRoot.Position + Vector3.new(0, MONSTER_DODGE_HEIGHT, 0))
          moveState = "DODGING"
       end
-      if monsterPointInsideForbiddenZone(myRoot.Position) then
-         -- Automation must not own/lock movement while the player exits a zone.
-         monsterVjoyDirSmoothed = Vector3.zero
-         monsterVjoyLastSent = Vector3.zero
-         pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
-         MonsterMove:SetState("BLOCKED", "EXIT SAFE ZONE MANUALLY")
-         monsterNoticeText = "อยู่ในเขตห้าม: ปลดล็อกให้เดินออกเอง"
-         monsterNoticeUntil = nowClock + 2.5
-         return
-      end
-      if not monsterPathIsSafe(myRoot.Position, destination.Position) then
-         monsterVjoyDirSmoothed = Vector3.zero
-         monsterVjoyLastSent = Vector3.zero
-         _tjMovementController:ClearPositionLock("MONSTER")
-         MonsterMove:SetState("BLOCKED", "SAFE ZONE / DUNGEON")
-         monsterNoticeText = "หยุด: เส้นทางเข้าเขตห้าม"
-         monsterNoticeUntil = nowClock + 2.5
-         return
-      end
       _tjMovementController:SetPositionLock("MONSTER", os.clock() + 0.3)
       MonsterMove:SetState(moveState, target.name or moveState)
       local aerial = isBoss or (moveState == "DODGING")
@@ -4249,7 +4230,16 @@ local okMonster, errMonster = pcall(function()
               or string.find(string.lower(target.name), "event", 1, true) ~= nil
               or string.find(string.lower(target.name), "queen", 1, true) ~= nil
            ))
-      monsterSoftApply(myRoot, destination, character, target.model, dt, aerial, allowWarp)
+      local applied, moveResult = monsterSoftApply(myRoot, destination, character, target.model, dt, aerial, allowWarp)
+      if not applied and moveResult == "inside-forbidden-zone-exit-manually" then
+         MonsterMove:SetState("BLOCKED", "EXIT SAFE ZONE MANUALLY")
+         monsterNoticeText = "อยู่ในเขตห้าม: ปลดล็อกให้เดินออกเอง"
+         monsterNoticeUntil = nowClock + 2.5
+      elseif not applied and moveResult == "forbidden-zone" then
+         MonsterMove:SetState("BLOCKED", "SAFE ZONE / DUNGEON")
+         monsterNoticeText = "หยุด: เส้นทางเข้าเขตห้าม"
+         monsterNoticeUntil = nowClock + 2.5
+      end
       monsterLastRoot = targetRoot
     end
     local monsterShiftLockActive = false
@@ -5164,7 +5154,7 @@ trackConnection(orbitBtn.Activated:Connect(function()
     local monsterGlueAccumulator = 0
     trackConnection(RunService.Heartbeat:Connect(function(dt)
         monsterGlueAccumulator = monsterGlueAccumulator + dt
-        if monsterGlueAccumulator < (1 / 30) then return end
+        if monsterGlueAccumulator < (1 / 15) then return end
         local stepDt = math.min(monsterGlueAccumulator, 0.1)
         monsterGlueAccumulator = 0
         monsterGlueStep(stepDt)
@@ -5186,7 +5176,7 @@ trackConnection(orbitBtn.Activated:Connect(function()
                     stopMonsterWarp(false)
                 else
                     followAccumulator = followAccumulator + dt
-                    if (monsterScanDirty or (now - monsterLastScan) >= 2.5)
+                    if (monsterScanDirty or (now - monsterLastScan) >= 4.0)
                         and (now - monsterLastScan) >= MONSTER_SCAN_MIN_INTERVAL then
                         local count = scanMonsterModels()
                         refreshMonsterFilterUI()
