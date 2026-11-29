@@ -1,11 +1,34 @@
-# Safe Zone / Dungeon Target Guard — Test Branch
+# TJTEST — Repository Guide
+
+TJTEST follows the repository organization pattern used by NEWTJ. The runnable Delta entrypoint remains at the repository root.
+
+## Quick links
+
+| Area | Purpose |
+|---|---|
+| [main.lua](./main.lua) | Main Delta test script; keep at root for the Raw execution URL |
+| [src/](./src/) | Reusable source modules |
+| [src/safety/target_guard.lua](./src/safety/target_guard.lua) | Safe Zone, Dungeon, decoy, and obstruction guard |
+| [tools/](./tools/) | Standalone diagnostics and development utilities |
+| [tests/](./tests/) | Validation checklists and test evidence |
+| [README.md](./README.md) | Current status, Delta command, integration notes, and test plan |
+
+## Repository rules
+
+- Do not move or rename `main.lua`; existing Delta Raw links depend on its root path.
+- Keep reusable modules under `src/`, utilities under `tools/`, and validation material under `tests/`.
+- Keep this repository isolated from NEWTJ production until the user explicitly approves integration.
+- Organizing files must not change Lua behavior or silently merge branches.
+
+---
 
 This repository is an isolated test area. No files in `NEWTJ` are changed by this work.
 
 ## Current state
 
-- Branch: `test/safe-zone-dungeon-guard`
-- Delta test build: `main.lua` (safety patch applied to the NEWTJ baseline snapshot).
+- Source baseline: `fix/dungeon-guard-perf`
+- Layout branch: `chore/mirror-newtj-layout`
+- Delta test build: `main.lua` (kept at repository root for the existing Raw URL).
 - Reusable guard module: `src/safety/target_guard.lua`
 - Scope: reject display/sign decoys, Safe Zone targets, Dungeon targets, and targets whose raycast route is obstructed.
 - Integration status: **isolated test copy only**; NEWTJ production `main` remains unchanged.
