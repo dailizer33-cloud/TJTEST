@@ -43,10 +43,9 @@ The guard fails closed when required checks are missing or throw errors. A block
 
 Do not enable production Auto Farm/Warp based on this scaffold alone.
 
-## Active change (in progress)
+## Implemented test update — Monster Shift Lock
 
-- [ ] Add Shift Lock behavior only while the Monster button is active.
-- [ ] Restore the player's previous camera/input state when Monster stops, errors, or the character respawns.
-- [ ] Keep the implementation lightweight and avoid adding a per-frame camera loop.
-
-This entry remains until implementation and source checks are complete.
+- Shift Lock activates when Monster starts and is restored when Monster stops.
+- Desktop: uses `MouseBehavior.LockCenter` and restores the prior mouse behavior/icon state.
+- Touch devices: applies a shoulder-camera `Humanoid.CameraOffset` without a per-frame camera loop, then restores the previous offset.
+- Source/Raw GitHub parity checked. Runtime behavior still requires Delta testing.
