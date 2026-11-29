@@ -42,3 +42,11 @@ The guard fails closed when required checks are missing or throw errors. A block
 8. Confirm no Safe Zone/Dungeon entry and no stuck-inside recovery loop during repeated target scans.
 
 Do not enable production Auto Farm/Warp based on this scaffold alone.
+
+## Active change (in progress)
+
+- [ ] Add Shift Lock behavior only while the Monster button is active.
+- [ ] Restore the player's previous camera/input state when Monster stops, errors, or the character respawns.
+- [ ] Keep the implementation lightweight and avoid adding a per-frame camera loop.
+
+This entry remains until implementation and source checks are complete.
