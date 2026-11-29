@@ -9,7 +9,7 @@ This repository is an isolated test area. No files in `NEWTJ` are changed by thi
 - Reusable guard module: `src/safety/target_guard.lua`
 - Scope: reject display/sign decoys, Safe Zone targets, Dungeon targets, and targets whose raycast route is obstructed.
 - Integration status: **isolated test copy only**; NEWTJ production `main` remains unchanged.
-- Runtime status: **not yet tested in Roblox Delta**. Treat this as a test build, not a proven-safe production release.
+- Runtime status: **not yet validated as stable in Roblox Delta**. The latest user test reports that severe stuttering still persists. The current performance changes are therefore insufficient and must not be described as a fix.
 
 ## Delta test command
 
@@ -50,11 +50,24 @@ Do not enable production Auto Farm/Warp based on this scaffold alone.
 - Touch devices: applies a shoulder-camera `Humanoid.CameraOffset` without a per-frame camera loop, then restores the previous offset.
 - Source/Raw GitHub parity checked. Runtime behavior still requires Delta testing.
 
-## Implemented test update — Monster hitch / freeze reduction
+## Implemented test update — Monster hitch / freeze reduction (current baseline)
 
 - Removed duplicate Safe Zone path checks from the outer movement step; the movement adapter now performs the route check once and skips the already-checked origin sample.
 - Reduced the Monster movement writer from 30 Hz to 15 Hz and target-follow work from about 16.7 Hz to about 8.3 Hz.
 - Cached forbidden-zone part geometry as a conservative world AABB plus exact oriented-box check; cache refreshes when a zone part's CFrame or Size changes. Geometry read errors fail closed.
 - Reduced full Workspace/PlayerGui scan cadence: minimum interval 3 seconds, fallback interval 4 seconds.
 - Preserved boss rear positioning, boss-only Fly, Shift Lock, target filtering, and Safe Zone/Dungeon route rejection.
-- Validation: source-level assertions and GitHub branch fetch checks passed. No Luau compiler is available in this environment, and Roblox Delta runtime/performance has not yet been tested.
+- Validation so far: source-level assertions and GitHub branch fetch checks passed. No Luau compiler is available in this environment.
+- **Latest runtime feedback: stuttering has not been resolved.** The above changes are only the current test baseline, not a verified performance fix.
+
+## Next diagnostic direction — not yet implemented
+
+Do not lower update rates or remove safety checks blindly. The next pass should isolate the actual frame-time cost before changing behavior:
+
+1. Add lightweight, throttled timing counters around target discovery, forbidden-zone checks, raycasts, movement writes, animation-track lookup, and UI/ESP refreshes. Avoid per-frame console printing.
+2. Compare Monster OFF versus Monster ON in the same location, then compare normal-target and boss-target behavior. Record whether the hitch is continuous or occurs during scans/target switches.
+3. Inspect all active Heartbeat, RenderStepped/PreRender, and task loops for duplicate writers, unbounded work, repeated descendant enumeration, and connections that survive StopAll.
+4. Inspect whether Fly, Shift Lock, boss positioning, or animation handling creates additional work during boss combat; keep boss-only Fly and rear positioning intact unless evidence identifies a specific fault.
+5. Use the measurements to change one hot path at a time, then repeat the same Delta test sequence. Preserve Safe Zone/Dungeon fail-closed behavior throughout.
+
+No further performance optimization is claimed until the next Delta test confirms a measurable improvement without breaking target safety or StopAll cleanup.
