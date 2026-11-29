@@ -3508,7 +3508,8 @@ local okMonster, errMonster = pcall(function()
                             and math.abs(localPosition.Z) <= half.Z
                     end
                 end)
-                if ok and inside then return true end
+                if not ok then return true end -- fail closed if cached zone geometry cannot be read
+                if inside then return true end
             end
         end
         return false
