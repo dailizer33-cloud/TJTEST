@@ -3212,21 +3212,12 @@ local okMonster, errMonster = pcall(function()
     local MONSTER_FEET_DROP = 3
     local MONSTER_STUCK_SECONDS = 10   -- HP ไม่เปลี่ยนนานเท่านี้ = ตีไม่เข้า (ของตกแต่ง/อมตะ/เข้าไม่ถึง) → ข้าม
     local MONSTER_BLOCK_SECONDS = 60   -- พักเป้าที่ถูกข้ามไว้นานเท่านี้
-    -- วงโคจรรอบมอนสเตอร์ (เปิด/ปิดด้วยปุ่ม ORBIT): ขยับตลอด เป้าหมายจึงเล็ง/ตีโดนยาก
-    local MONSTER_ORBIT_RADIUS = 4.5   -- รัศมีวง (studs) ควรอยู่ในระยะโจมตีของเกม
-    local MONSTER_ORBIT_SPEED = 2.6    -- ความเร็วเชิงมุม (rad/วินาที)
-    local MONSTER_ORBIT_BREATH = 1.2   -- รัศมีแกว่งเข้า-ออก (studs) ให้จังหวะไม่คงที่
-    local MONSTER_ORBIT_BOB = 0.8      -- แกว่งขึ้น-ลง (studs)
-    local MONSTER_ENTER_SECONDS = 0.6  -- เข้า "สิงร่าง" (อยู่กลางตัวมอนสเตอร์) ก่อน แล้วค่อยขยายวงออกถึงรัศมีเต็มในเวลานี้
-    -- VIRTUAL JOYSTICK MOVEMENT (full):
-    --   WalkSpeed fixed 80 + Humanoid:Move (no hybrid walk/glide blend)
-    --   Soft hop only when very far or dodging (anti-kick hop clamp)
-    --   Loot: warp-collect orb / acorn / buff / event (separate path)
+    -- Orbit/Dodge controls remain as compatibility UI state only. They do not
+    -- alter Monster position in Android ground-walk mode.
+    -- VIRTUAL JOYSTICK MOVEMENT:
+    --   Fixed WalkSpeed + Humanoid:Move (ground walk only)
+    --   Loot: nearby touch-collect only (separate path)
     local MONSTER_WALK_SPEED = 60          -- fixed
-    local MONSTER_WARP_MAX_HOP = 36         -- max single hop (keep under ~40)
-    local MONSTER_MOVE_COOLDOWN = 0.03
-    local MONSTER_FAR_HOP = 55             -- use hop when farther than this
-    local MONSTER_GROUND_STICK = true
     local MONSTER_GROUND_RAY = 14
     local MONSTER_GROUND_OFFSET = 2.2
     -- VJOY_OPT: input tuning
@@ -3243,7 +3234,6 @@ local okMonster, errMonster = pcall(function()
 
 
     -- AUTO-DODGE: อ่านท่าที่มอนสเตอร์กำลังเล่น (AnimationTrack) ถ้าเป็นท่าโจมตี/สกิล → ลอยหนีขึ้นข้างบนชั่วคราว
-    local MONSTER_DODGE_HEIGHT = 45     -- หนีขึ้นสูงจากตัวมอนสเตอร์ (studs)
     local MONSTER_DODGE_MAX_SECONDS = 2.5
     local MONSTER_DODGE_PAD = 0.35      -- อยู่ข้างบนต่ออีกเล็กน้อยหลังท่าจบ
     local DODGE_ANIM_HINTS = {
@@ -4133,31 +4123,36 @@ local okMonster, errMonster = pcall(function()
       self:SetState("OFF", "stop")
       monsterLastMoveAt = 0
     end
-    -- Monster ground-walk never enables Fly. Disable any stale Monster Fly state
-    -- left by an earlier script instance before continuing with Humanoid:Move.
-    local monsterBossFlyOwned = false
-    local monsterBossFlyCharacter = nil
-    local function setMonsterBossFly(enabled, character)
-        local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
-        local remote = folder and folder:FindFirstChild("SetFlying")
-        if not remote or not remote:IsA("RemoteEvent") then return false end
-        if enabled then
-            if not character then return false end
-            if monsterBossFlyOwned and monsterBossFlyCharacter == character then return true end
-            local ok = pcall(function() remote:FireServer(true) end)
-            if ok then
-                monsterBossFlyOwned = true
-                monsterBossFlyCharacter = character
-                print("[TAYJAY MONSTER] Fly ON: boss engagement")
-                return true
-            end
-            return false
+    local monsterBossFacingAttachment = nil
+    local monsterBossFacing = nil
+    local function clearMonsterBossFacing()
+        if monsterBossFacing then pcall(function() monsterBossFacing:Destroy() end) end
+        if monsterBossFacingAttachment then pcall(function() monsterBossFacingAttachment:Destroy() end) end
+        monsterBossFacing, monsterBossFacingAttachment = nil, nil
+    end
+    local function updateMonsterBossFacing(root, targetRoot, enabled)
+        if not enabled or not root or not targetRoot or not targetRoot.Parent then
+            clearMonsterBossFacing()
+            return
         end
-        pcall(function() remote:FireServer(false) end)
-        if monsterBossFlyOwned then print("[TAYJAY MONSTER] Fly OFF: boss engagement ended") end
-        monsterBossFlyOwned = false
-        monsterBossFlyCharacter = nil
-        return true
+        if not monsterBossFacingAttachment or monsterBossFacingAttachment.Parent ~= root then
+            clearMonsterBossFacing()
+            monsterBossFacingAttachment = Instance.new("Attachment")
+            monsterBossFacingAttachment.Name = "TayJayMonsterBossFacing"
+            monsterBossFacingAttachment.Parent = root
+            monsterBossFacing = Instance.new("AlignOrientation")
+            monsterBossFacing.Name = "TayJayMonsterBossFacing"
+            monsterBossFacing.Mode = Enum.OrientationAlignmentMode.OneAttachment
+            monsterBossFacing.Attachment0 = monsterBossFacingAttachment
+            monsterBossFacing.RigidityEnabled = false
+            monsterBossFacing.MaxTorque = math.huge
+            monsterBossFacing.Responsiveness = 25
+            monsterBossFacing.Parent = root
+        end
+        local flat = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
+        if flat.Magnitude > 0.1 then
+            monsterBossFacing.CFrame = CFrame.lookAt(Vector3.zero, flat.Unit)
+        end
     end
     -- วางตัวละครบนเป้าหมายแบบ soft-move (anti-kick)
     local function monsterGlueStep(dt)
@@ -4177,7 +4172,15 @@ local okMonster, errMonster = pcall(function()
       -- Ground-walk only: follow the target's horizontal position like a normal
       -- Android touch player. Boss fly, orbit, dodge destinations and hop warps
       -- are intentionally disabled in this mode.
-      local destination = CFrame.new(targetRoot.Position)
+      local isBoss = monsterIsBossCandidate(target)
+      local targetLook = Vector3.new(targetRoot.CFrame.LookVector.X, 0, targetRoot.CFrame.LookVector.Z)
+      local destinationPosition = targetRoot.Position
+      if isBoss and targetLook.Magnitude > 0.1 then
+         local tailOffset = math.max(4, targetRoot.Size.Z * 0.5 + 2.5)
+         destinationPosition = targetRoot.Position - targetLook.Unit * tailOffset
+      end
+      local destination = CFrame.new(destinationPosition)
+      updateMonsterBossFacing(myRoot, targetRoot, isBoss)
       MonsterMove:SetState("TRACKING", target.name or "TRACKING")
       local nowClock = os.clock()
       local applied, moveResult = monsterSoftApply(myRoot, destination, character, target.model, dt, false, false)
@@ -4230,7 +4233,7 @@ local okMonster, errMonster = pcall(function()
             end
             return
         end
-        setMonsterBossFly(false, LocalPlayer.Character)
+        clearMonsterBossFacing()
         setMonsterShiftLock(false)
         states.MonsterWarp = false
         local speedCharacter = monsterSpeedCharacter
@@ -4283,7 +4286,7 @@ local okMonster, errMonster = pcall(function()
     -- =========================================================
     -- SKILL HYBRID (from spy logs 2026-11-25) - remote fire, not GUI tap
     -- =========================================================
-    local SkillHybrid = { BiteCooldown = 0.25, MoveCooldown = 10.5, _lastBite = 0, _lastMove = 0, _remotes = nil }
+    local SkillHybrid = { BiteCooldown = 0.25, _lastBite = 0, _remotes = nil }
     local function skillGetRemotes()
         if SkillHybrid._remotes then return SkillHybrid._remotes end
         local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
@@ -4294,7 +4297,6 @@ local okMonster, errMonster = pcall(function()
         if not folder then return nil end
         SkillHybrid._remotes = {
             Bite = folder:FindFirstChild("Bite"),
-            Move = folder:FindFirstChild("Move"),
             Evolve = folder:FindFirstChild("Evolve"),
             Collect = folder:FindFirstChild("Collect"),
         }
@@ -4303,24 +4305,6 @@ local okMonster, errMonster = pcall(function()
     local function skillAsNetworkId(value)
         if type(value) == "number" and value < 0 then return value end
         return nil
-    end
-    local function skillLookDirection()
-        local char = LocalPlayer.Character
-        local root = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
-        if not root then return Vector3.new(0, 0, -1) end
-        local look = root.CFrame.LookVector
-        local flat = Vector3.new(look.X, 0, look.Z)
-        if flat.Magnitude < 0.05 then return Vector3.new(0, 0, -1) end
-        return flat.Unit
-    end
-    local function skillDirectionTo(targetPos)
-        local char = LocalPlayer.Character
-        local root = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
-        if not root then return skillLookDirection() end
-        local delta = targetPos - root.Position
-        local flat = Vector3.new(delta.X, 0, delta.Z)
-        if flat.Magnitude < 0.05 then return skillLookDirection() end
-        return flat.Unit
     end
     local function skillFireBite(targetId)
         local rem = skillGetRemotes()
@@ -4333,32 +4317,6 @@ local okMonster, errMonster = pcall(function()
         if ok then SkillHybrid._lastBite = t end
         return ok
     end
-    local function skillFireMove(direction, targetId)
-        local rem = skillGetRemotes()
-        if not rem or not rem.Move then return false end
-        local t = os.clock()
-        if t - SkillHybrid._lastMove < SkillHybrid.MoveCooldown then return false end
-        if typeof(direction) ~= "Vector3" or direction.Magnitude < 0.001 then
-            direction = skillLookDirection()
-        else
-            direction = direction.Unit
-        end
-        local ok = pcall(function()
-            rem.Move:FireServer(direction, skillAsNetworkId(targetId))
-        end)
-        if ok then SkillHybrid._lastMove = t end
-        return ok
-    end
-    local function skillFireMoveAtTarget()
-        local targetRoot = nil
-        if monsterCurrent and monsterCurrent.root and monsterCurrent.root.Parent then
-            targetRoot = monsterCurrent.root
-        end
-        if targetRoot then
-            return skillFireMove(skillDirectionTo(targetRoot.Position), nil)
-        end
-        return skillFireMove(skillLookDirection(), nil)
-    end
     pcall(function()
         local env = _G
         if type(getgenv) == "function" then
@@ -4369,8 +4327,6 @@ local okMonster, errMonster = pcall(function()
         if type(env.TJ) ~= "table" then env.TJ = {} end
         env.TJ.SkillHybrid = SkillHybrid
         SkillHybrid.FireBite = skillFireBite
-        SkillHybrid.FireMove = skillFireMove
-        SkillHybrid.FireMoveAtTarget = skillFireMoveAtTarget
     end)
 
 
@@ -4567,8 +4523,10 @@ local okMonster, errMonster = pcall(function()
         end
     end)
     task.spawn(function()
-        -- Fire skills whenever ready (cooldowns enforced inside skillFire*)
-        local nextBite, nextMove = 0, 0
+        -- Ground-walk Monster: only fire the attack skill.  AntRemotes.Move is
+        -- a game movement skill and can teleport/lift the character, so it is
+        -- intentionally never called from this mode.
+        local nextBite = 0
         while screenGui.Parent and not _G.TAYJAY_STOPPED do
             if states.MonsterWarp and monsterFilterMode == "Monster" then
                 local now = os.clock()
@@ -4577,13 +4535,6 @@ local okMonster, errMonster = pcall(function()
                         nextBite = now + 0.62
                     else
                         nextBite = now + 0.05  -- retry soon until ready
-                    end
-                end
-                if now >= nextMove then
-                    if skillFireMoveAtTarget() then
-                        nextMove = now + 10.5
-                    else
-                        nextMove = now + 0.15  -- poll until Move skill ready
                     end
                 end
                 farmWarpCollectLoot()
@@ -4631,7 +4582,6 @@ local okMonster, errMonster = pcall(function()
         monsterSpeedCharacter = character
         setMonsterShiftLock(true, character)
         states.MonsterWarp = true
-        setMonsterBossFly(false, character)
         monsterOwner = character
         monsterCurrent = nil
         monsterLastRoot = nil

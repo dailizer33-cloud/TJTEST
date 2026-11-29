@@ -60,8 +60,10 @@ The current `main.lua` movement changes are intentionally limited to the isolate
 - Monster Warp refuses to start when the runtime is not Android touch.
 - Monster movement is now ground-walk only: it sends a horizontal direction through `Humanoid:Move()` like a normal touch player.
 - Monster no longer uses movement-time `CFrame` writes, hop warps, velocity resets, boss Fly, orbit destinations, or dodge destinations.
+- The Monster loop fires only the Bite attack; the game's `AntRemotes.Move` skill is disabled because it can teleport/lift the character.
+- For a confirmed boss target, ground walking approaches a horizontal rear offset and uses an orientation constraint to face the boss; it never writes the character's position.
 - Monster loot handling is touch-collect only: it scans for reachable loot within 14 studs and never chases, unsticks, or teleports toward loot.
-- Monster no longer hides the local character, returns to a saved home CFrame when stopping, or sends boss-Fly shutdown remotes every follow tick.
+- Monster no longer hides the local character, returns to a saved home CFrame when stopping, or calls the boss-Fly `SetFlying` remote.
 - Removed Desktop Shift Lock (`MouseBehavior` / `MouseIconEnabled`) and kept only the Android shoulder-camera offset.
 - Removed random movement noise from Monster virtual-joystick direction calculation.
 - Removed idle sway and bounce, which wrote extra `HumanoidRootPart.CFrame` updates while standing still.
@@ -81,7 +83,7 @@ The current `main.lua` movement changes are intentionally limited to the isolate
 - Reduced the Monster movement writer from 30 Hz to 15 Hz and target-follow work from about 16.7 Hz to about 8.3 Hz.
 - Cached forbidden-zone part geometry as a conservative world AABB plus exact oriented-box check; cache refreshes when a zone part's CFrame or Size changes. Geometry read errors fail closed.
 - Reduced full Workspace/PlayerGui scan cadence: minimum interval 3 seconds, fallback interval 4 seconds.
-- Preserved target filtering and Safe Zone/Dungeon route rejection; the current Android ground-walk mode intentionally disables boss rear positioning, boss-only Fly, loot chase, and loot unstuck hops.
+- Preserved target filtering and Safe Zone/Dungeon route rejection; the current Android ground-walk mode keeps boss Fly, orbit/dodge movement, loot chase, and loot unstuck hops disabled while retaining rear ground-walking for bosses.
 - Validation so far: source-level assertions and GitHub branch fetch checks passed. No Luau compiler is available in this environment.
 - **Latest runtime feedback: stuttering has not been resolved.** The above changes are only the current test baseline, not a verified performance fix.
 
