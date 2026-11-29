@@ -3197,7 +3197,7 @@ local okMonster, errMonster = pcall(function()
     local monsterNextSelectAt = 0
     local monsterWarpWasOn = false
     local monsterWarpStarting = false
-    local MONSTER_SCAN_MIN_INTERVAL = 0.36 -- 20% faster monster discovery
+    local MONSTER_SCAN_MIN_INTERVAL = 1.5 -- throttle full Workspace + PlayerGui scans on mobile
     local MONSTER_FOLLOW_INTERVAL = 0.06
     local MONSTER_PLATFORM_SIZE = Vector3.new(16, 1, 16)
     local MONSTER_FEET_DROP = 3
@@ -4241,7 +4241,7 @@ local okMonster, errMonster = pcall(function()
       end
       _tjMovementController:SetPositionLock("MONSTER", os.clock() + 0.3)
       MonsterMove:SetState(moveState, target.name or moveState)
-      local aerial = (moveState == "DODGING")
+      local aerial = isBoss or (moveState == "DODGING")
       local allowWarp = isBoss
         or (type(target.reason) == "string" and string.find(string.lower(target.reason), "event", 1, true) ~= nil)
         or (type(target.name) == "string" and (
@@ -5134,7 +5134,7 @@ trackConnection(orbitBtn.Activated:Connect(function()
                     stopMonsterWarp(false)
                 else
                     followAccumulator = followAccumulator + dt
-                    if (monsterScanDirty or (now - monsterLastScan) >= 1.0)
+                    if (monsterScanDirty or (now - monsterLastScan) >= 2.5)
                         and (now - monsterLastScan) >= MONSTER_SCAN_MIN_INTERVAL then
                         local count = scanMonsterModels()
                         refreshMonsterFilterUI()
