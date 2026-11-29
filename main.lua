@@ -2533,7 +2533,6 @@ end
 _tjStopWarpPhysicsConnections = stopWarpPhysicsConnections
 local function startWarpPhysicsConnections()
     if warpHeartbeatConnection and warpSteppedConnection then return end
-    local FOLLOW_OFFSET = CFrame.new(0, 0, 3.5)
     if not warpHeartbeatConnection then
         warpHeartbeatConnection = RunService.Heartbeat:Connect(function()
             local f = _G.TAYJAY_FOLLOW
@@ -2650,7 +2649,6 @@ warpRuntimeOwner:Own(stopWarpPhysicsConnections)
 local shadowThread = task.spawn(function()
     local WARP_SEARCH_RANGE = math.huge -- ค้นทั้งแมพ (ใส่ตัวเลข เช่น 200 เพื่อจำกัดระยะจากจุดยืน)
     local WARP_CHAIN_COUNT = 3 -- เมื่อเป้าหมายตาย สุ่มจากคนที่ใกล้จุดตายที่สุดกี่คน
-    local WARP_REST_SECONDS = 1 -- พักที่จุดยืนกี่วินาทีก่อนหาเป้าหมายใหม่
     local WARP_PLATFORM_SIZE = Vector3.new(16, 1, 16) -- ขนาดพื้นกันตก
     local WARP_FEET_DROP = 3 -- ระยะจากกลาง HumanoidRootPart ถึงใต้เท้า (studs)
     local randomWarpTarget = nil -- เป้าหมาย WARP ปัจจุบัน
@@ -3195,42 +3193,33 @@ local okMonster, errMonster = pcall(function()
     local monsterCollisionSaved = {}
     local monsterNoclipList = {}
     local monsterUnknownSummary, monsterUnknownPrinted = "", ""
-    local monsterEnterAt = 0 -- เวลาที่เข้าสิงเป้าหมายปัจจุบัน
     local monsterScanDirty = true
     local monsterLastScan = 0
     local monsterCurrent = nil
     local monsterOwner = nil
     local monsterLastRoot = nil
-    local monsterPlatform = nil
-    local monsterLastAttack = 0
     local monsterNextSelectAt = 0
     local monsterWarpWasOn = false
     local monsterWarpStarting = false
     local MONSTER_SCAN_MIN_INTERVAL = 3.0 -- reduce full Workspace + PlayerGui scans on mobile
     local MONSTER_FOLLOW_INTERVAL = 0.12
-    local MONSTER_PLATFORM_SIZE = Vector3.new(16, 1, 16)
-    local MONSTER_FEET_DROP = 3
     local MONSTER_STUCK_SECONDS = 10   -- HP ไม่เปลี่ยนนานเท่านี้ = ตีไม่เข้า (ของตกแต่ง/อมตะ/เข้าไม่ถึง) → ข้าม
     local MONSTER_BLOCK_SECONDS = 60   -- พักเป้าที่ถูกข้ามไว้นานเท่านี้
     -- Orbit/Dodge controls remain as compatibility UI state only. They do not
     -- alter Monster position in Android ground-walk mode.
     -- VIRTUAL JOYSTICK MOVEMENT:
     --   Fixed WalkSpeed + Humanoid:Move (ground walk only)
-    --   Loot: nearby touch-collect only (separate path)
     local MONSTER_WALK_SPEED = 60          -- fixed
     local MONSTER_GROUND_RAY = 14
     local MONSTER_GROUND_OFFSET = 2.2
     -- VJOY_OPT: input tuning
     local MONSTER_VJOY_DEADZONE = 0.12      -- ignore tiny direction noise
     local MONSTER_VJOY_SMOOTH = 0.28        -- 0=snappy 1=very smooth (lerp alpha)
-    local MONSTER_VJOY_MOVE_EPS = 0.04      -- only re-send Move if dir changed
-    local monsterLastMoveAt = 0
     local monsterSavedWalkSpeed = nil
     local monsterSpeedCharacter = nil
     local monsterAppliedWalkSpeed = nil
     local monsterCachedHum = nil
     local monsterVjoyDirSmoothed = Vector3.zero
-    local monsterVjoyLastSent = Vector3.zero
 
 
     -- AUTO-DODGE: อ่านท่าที่มอนสเตอร์กำลังเล่น (AnimationTrack) ถ้าเป็นท่าโจมตี/สกิล → ลอยหนีขึ้นข้างบนชั่วคราว
@@ -3908,42 +3897,6 @@ local okMonster, errMonster = pcall(function()
             setMonsterPanelStatus("👾 MONSTER: OFF", "ปิดอยู่ • กด MONSTER ในตารางเพื่อเริ่มค้นหา", 0, 1)
         end
     end
-    local function ensureMonsterPlatform()
-        if not monsterPlatform or not monsterPlatform.Parent then
-            local part = Instance.new("Part")
-            part.Name = "TayJayMonsterWarpPlatform"
-            part.Anchored = true
-            part.CanCollide = true
-            part.Size = MONSTER_PLATFORM_SIZE
-            part.Transparency = 1
-            part.TopSurface = Enum.SurfaceType.Smooth
-            part.BottomSurface = Enum.SurfaceType.Smooth
-            part.Parent = workspace
-            if _tjMovementController
-                and not _tjMovementController:ClaimPlatform("MONSTER", part) then
-                part:Destroy()
-                return nil
-            end
-            monsterPlatform = part
-        end
-        return monsterPlatform
-    end
-    local function placeMonsterPlatform(position)
-        local platform = ensureMonsterPlatform()
-        platform.CFrame = CFrame.new(
-            position.X,
-            position.Y - MONSTER_FEET_DROP - MONSTER_PLATFORM_SIZE.Y / 2,
-            position.Z
-        )
-    end
-    local function destroyMonsterPlatform()
-        local old = monsterPlatform
-        monsterPlatform = nil
-        if _tjMovementController then
-            _tjMovementController:ReleasePlatform("MONSTER", old)
-        end
-        if old and old.Parent then pcall(function() old:Destroy() end) end
-    end
     local function getMonsterTracks(target)
         local animator = target.animator
         if not animator or not animator.Parent then
@@ -4063,8 +4016,7 @@ local okMonster, errMonster = pcall(function()
     end
     -- Android ground-walk mode: use Humanoid:Move as the only Monster movement writer.
     -- No CFrame hop, TranslateBy, velocity reset, or aerial movement is allowed here.
-    local function monsterSoftApply(myRoot, desiredCF, character, targetModel, dt, aerial, allowWarp)
-      local now = os.clock()
+    local function monsterSoftApply(myRoot, desiredCF, character, dt)
       dt = tonumber(dt) or 0.016
       if dt <= 0 then dt = 0.016 elseif dt > 0.1 then dt = 0.1 end
       local from = myRoot.Position
@@ -4076,13 +4028,11 @@ local okMonster, errMonster = pcall(function()
       -- If already inside a forbidden zone, release automation and let the player walk out.
       if monsterPointInsideForbiddenZone(from) then
          monsterVjoyDirSmoothed = Vector3.zero
-         monsterVjoyLastSent = Vector3.zero
          pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
          return false, "inside-forbidden-zone-exit-manually"
       end
       if not monsterPathIsSafe(from, desiredPos) then
          monsterVjoyDirSmoothed = Vector3.zero
-         monsterVjoyLastSent = Vector3.zero
          pcall(function() _tjMovementController:ClearPositionLock("MONSTER") end)
          return false, "forbidden-zone"
       end
@@ -4108,8 +4058,6 @@ local okMonster, errMonster = pcall(function()
 
       -- This is the only Monster movement command: equivalent to a ground joystick direction.
       _tjMovementController:Walk("MONSTER", hum, monsterVjoyDirSmoothed)
-      monsterVjoyLastSent = monsterVjoyDirSmoothed
-      monsterLastMoveAt = now
       return true, horizDist
     end
     function MonsterMove:SetState(state, message)
@@ -4121,7 +4069,6 @@ local okMonster, errMonster = pcall(function()
     end
     function MonsterMove:Stop()
       self:SetState("OFF", "stop")
-      monsterLastMoveAt = 0
     end
     local monsterBossFacingAttachment = nil
     local monsterBossFacing = nil
@@ -4183,7 +4130,7 @@ local okMonster, errMonster = pcall(function()
       updateMonsterBossFacing(myRoot, targetRoot, isBoss)
       MonsterMove:SetState("TRACKING", target.name or "TRACKING")
       local nowClock = os.clock()
-      local applied, moveResult = monsterSoftApply(myRoot, destination, character, target.model, dt, false, false)
+      local applied, moveResult = monsterSoftApply(myRoot, destination, character, dt)
       if not applied and moveResult == "inside-forbidden-zone-exit-manually" then
          MonsterMove:SetState("BLOCKED", "EXIT SAFE ZONE MANUALLY")
          monsterNoticeText = "อยู่ในเขตห้าม: ปลดล็อกให้เดินออกเอง"
@@ -4249,7 +4196,6 @@ local okMonster, errMonster = pcall(function()
         monsterAppliedWalkSpeed = nil
         monsterCachedHum = nil
         monsterVjoyDirSmoothed = Vector3.zero
-        monsterVjoyLastSent = Vector3.zero 
         monsterCurrent = nil
         monsterLastRoot = nil
         monsterTrackedTarget = nil
@@ -4266,7 +4212,6 @@ local okMonster, errMonster = pcall(function()
         if root then root.Anchored = false end
         monsterOwner = nil
         monsterWarpWasOn = false
-        destroyMonsterPlatform()
         if _tjMovementController then
             _tjMovementController:Release("MONSTER")
         end
@@ -4393,7 +4338,6 @@ local okMonster, errMonster = pcall(function()
         monsterLastRoot = nil
         monsterScanDirty = true
         monsterLastScan = 0
-        monsterLastAttack = 0
         monsterNextSelectAt = 0
         monsterTrackedTarget = nil
         monsterNoticeText, monsterNoticeUntil = "", 0
@@ -4912,29 +4856,11 @@ end
 -- =========================================================
 do
 local okRB, errRB = pcall(function()
-    local GuiService = game:GetService("GuiService")
-    local LogService = game:GetService("LogService")
-    local VirtualInputManager = nil
-    pcall(function() VirtualInputManager = game:GetService("VirtualInputManager") end)
     local RAPID_INTERVAL = 0.25
-    local RAPID_METHOD = "auto"               -- "auto" | "touch" | "signal"
-    local RAPID_TEXTS = { "bite" }
     local STUN_WORDS = { "stun", "daze", "dizzy", "vulnerab", "exhaust", "weaken", "มึน", "สตัน" }
-    local signalBad, lastSignalFireAt = false, -10
     local rapidMode = 0
-    local biteButton, lastFindAt = nil, -10
-    local lastMethod, stunSeen, stunText = "-", false, ""
+    local lastMethod, stunSeen = "-", false
     local clickAccumulator, stunCheckAt, visualAt = 0, 0, 0
-    trackConnection(LogService.MessageOut:Connect(function(message)
-        if signalBad or os.clock() - lastSignalFireAt > 2 then return end
-        local msg = string.lower(tostring(message or ""))
-        if string.find(msg, "current thread cannot access", 1, true)
-            or (string.find(msg, "lacking capability", 1, true) and string.find(msg, "plugin", 1, true)) then
-            signalBad = true
-            lastMethod = "SIGNAL BLOCKED"
-            pcall(function() warn("[TAYJAY RAPID] signal method disabled after capability error") end)
-        end
-    end))
     local button = Instance.new("TextButton", screenGui)
     button.Name = "TayJayRapidBiteBtn"
     button.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4950,12 +4876,6 @@ local okRB, errRB = pcall(function()
     button.AutoButtonColor = true
     Instance.new("UICorner", button).CornerRadius = UDim.new(1, 0)
     makeDraggable(button)
-    local function normalize(text)
-        local str = tostring(text or "")
-        str = str:gsub("<[^>]*>", "")
-        str = str:gsub("[^%w\128-\255]", "")
-        return string.lower(str)
-    end
     local function guiShown(obj)
         local gui = obj:FindFirstAncestorWhichIsA("ScreenGui")
         if not gui or not gui.Enabled or gui == screenGui then return false end
@@ -4965,58 +4885,6 @@ local okRB, errRB = pcall(function()
             parent = parent.Parent
         end
         return true
-    end
-    local function findBiteButton()
-        local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        if not playerGui then return nil end
-        for _, obj in ipairs(playerGui:GetDescendants()) do
-            if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and #obj.Text > 0 and #obj.Text <= 24 then
-                local key = normalize(obj.Text)
-                for _, want in ipairs(RAPID_TEXTS) do
-                    if key == want and guiShown(obj) then
-                        local target = obj:IsA("GuiButton") and obj or obj:FindFirstAncestorWhichIsA("GuiButton")
-                        return target or obj
-                    end
-                end
-            end
-        end
-        return nil
-    end
-    local function fireSignals(target)
-        if type(getconnections) ~= "function" then return false end
-        for _, signalName in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "TouchTap" }) do
-            local okSig, signal = pcall(function() return target[signalName] end)
-            if okSig and signal then
-                local okConn, connections = pcall(getconnections, signal)
-                if okConn and type(connections) == "table" then
-                    local fired = false
-                    for _, conn in ipairs(connections) do
-                        if pcall(function() conn:Fire() end) then fired = true end
-                    end
-                    if fired then return true end
-                end
-            end
-        end
-        return false
-    end
-    local function clickScreen(target)
-        if not VirtualInputManager then return false end
-        local position, size = target.AbsolutePosition, target.AbsoluteSize
-        local x, y = position.X + size.X / 2, position.Y + size.Y / 2
-        local gui = target:FindFirstAncestorWhichIsA("ScreenGui")
-        if gui and not gui.IgnoreGuiInset then
-            local okInset, inset = pcall(function() return GuiService:GetGuiInset() end)
-            if okInset and inset then y = y + inset.Y end
-        end
-        return (pcall(function()
-            if UserInputService.TouchEnabled then
-                VirtualInputManager:SendTouchEvent(91, 0, x, y)
-                VirtualInputManager:SendTouchEvent(91, 2, x, y)
-            else
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-            end
-        end))
     end
     local function biteOnce()
         local SH = rawget(_G, "TAYJAY_SKILL_HYBRID")
@@ -5066,7 +4934,6 @@ local okRB, errRB = pcall(function()
     trackConnection(button.Activated:Connect(function()
         rapidMode = (rapidMode + 1) % 3
         clickAccumulator, stunSeen, stunCheckAt = 0, false, 0
-        if rapidMode ~= 0 then lastFindAt = -10 end
         updateVisual()
     end))
     trackConnection(RunService.Heartbeat:Connect(function(dt)
@@ -5076,7 +4943,7 @@ local okRB, errRB = pcall(function()
             stunCheckAt = now + 0.3
             local seen, text = scanStun()
             if seen and not stunSeen then print("[TAYJAY RAPID] stun text detected: " .. tostring(text)) end
-            stunSeen, stunText = seen, text or ""
+            stunSeen = seen
         end
         if rapidMode == 2 and not stunSeen then clickAccumulator = 0 end
         if rapidMode == 1 or stunSeen then
@@ -5448,8 +5315,6 @@ TJ.Main._TayJayPlayerESPInit = function()
 -- =========================================================
 local ESP_NAME = "TayJay_PlayerESP"
 local ESP_HIGHLIGHT = "TayJay_PlayerHighlight"
-local ESP_SILVER = Color3.fromRGB(255, 249, 210)
-local ESP_DARK_STROKE = Color3.fromRGB(36, 142, 68)
 local ESP_FILL = Color3.fromRGB(90, 175, 55)
 local ESP_OUTLINE = Color3.fromRGB(255, 211, 58)
 TJ.Main.PlayerESP = {
@@ -6624,7 +6489,7 @@ local search = ui("TextBox", {Size=UDim2.new(1,-20,0,30), Position=UDim2.fromOff
 corner(search, 8)
 local tabs = ui("Frame", {Size=UDim2.new(1,-20,0,34), Position=UDim2.fromOffset(10,87),
     BackgroundTransparency=1}, panel)
-local tabLayout = ui("UIListLayout", {FillDirection=Enum.FillDirection.Horizontal,
+ui("UIListLayout", {FillDirection=Enum.FillDirection.Horizontal,
     Padding=UDim.new(0,5), SortOrder=Enum.SortOrder.LayoutOrder}, tabs)
 local content = ui("ScrollingFrame", {Size=UDim2.new(1,-20,1,-134), Position=UDim2.fromOffset(10,127),
     BackgroundTransparency=1, BorderSizePixel=0, ScrollBarThickness=3,
