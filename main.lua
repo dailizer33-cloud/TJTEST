@@ -4669,6 +4669,20 @@ local okMonster, errMonster = pcall(function()
             task.wait(0.05)
         end
     end)
+    local monsterFlyRequestedCharacter = nil
+    local function requestMonsterFlyForMonster(character)
+        if not character or monsterFlyRequestedCharacter == character then return false end
+        local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
+        local remote = folder and folder:FindFirstChild("SetFlying")
+        if not remote or not remote:IsA("RemoteEvent") then return false end
+        local ok = pcall(function() remote:FireServer(true) end)
+        if ok then
+            monsterFlyRequestedCharacter = character
+            print("[TAYJAY MONSTER] Fly requested once via SetFlying(true)")
+            return true
+        end
+        return false
+    end
     local function startMonsterWarp()
         if states.MonsterWarp then
             stopMonsterWarp(true)
@@ -4703,6 +4717,8 @@ local okMonster, errMonster = pcall(function()
             return
         end
         monsterSpeedCharacter = character
+        -- Request the game's Fly state once when Monster starts; never spam per frame.
+        requestMonsterFlyForMonster(character)
         states.MonsterWarp = true
         monsterHome = root.CFrame
         monsterOwner = character
@@ -5071,12 +5087,10 @@ trackConnection(orbitBtn.Activated:Connect(function()
             if monsterResumeGeneration == myGeneration then monsterResumeLatched = false end
         end)
     end))
+    -- Single movement writer: Heartbeat only. Binding the same glue step to
+    -- PreRender as well caused two movement updates per frame on some devices.
     trackConnection(RunService.Heartbeat:Connect(monsterGlueStep))
     -- trackConnection(RunService.Stepped:Connect(monsterNoclipStep)) -- removed: no monster noclip
-    do
-        local okPre, preRender = pcall(function() return RunService.PreRender end)
-        if okPre and preRender then trackConnection(preRender:Connect(monsterGlueStep)) end
-    end
     -- Throttled scan/follow loop: no per-frame Workspace:GetDescendants() calls.
     task.spawn(function()
         local followAccumulator = 0
