@@ -50,12 +50,11 @@ Do not enable production Auto Farm/Warp based on this scaffold alone.
 - Touch devices: applies a shoulder-camera `Humanoid.CameraOffset` without a per-frame camera loop, then restores the previous offset.
 - Source/Raw GitHub parity checked. Runtime behavior still requires Delta testing.
 
-## Active change — Monster hitch / freeze reduction (approved)
+## Implemented test update — Monster hitch / freeze reduction
 
-- Scope: isolated test branch only; do not modify NEWTJ production.
-- Remove duplicate Safe Zone path sampling between the movement step and movement adapter while preserving fail-closed zone/dungeon protection.
-- Reduce Monster movement update frequency to a mobile-friendly rate and keep target-follow/scan work separate from position writes.
-- Reduce repeated forbidden-zone point checks using safe cached zone-part data; do not bypass Safe Zone/Dungeon checks.
-- Reduce full Workspace/PlayerGui scanning and cache animation-track lookups where safe.
-- Preserve boss rear positioning, boss-only Fly, Shift Lock behavior, target filtering, and existing UI/commands.
-- Validation: source inspection, static consistency checks, and raw GitHub parity; Roblox Delta runtime must still be tested separately.
+- Removed duplicate Safe Zone path checks from the outer movement step; the movement adapter now performs the route check once and skips the already-checked origin sample.
+- Reduced the Monster movement writer from 30 Hz to 15 Hz and target-follow work from about 16.7 Hz to about 8.3 Hz.
+- Cached forbidden-zone part geometry as a conservative world AABB plus exact oriented-box check; cache refreshes when a zone part's CFrame or Size changes. Geometry read errors fail closed.
+- Reduced full Workspace/PlayerGui scan cadence: minimum interval 3 seconds, fallback interval 4 seconds.
+- Preserved boss rear positioning, boss-only Fly, Shift Lock, target filtering, and Safe Zone/Dungeon route rejection.
+- Validation: source-level assertions and GitHub branch fetch checks passed. No Luau compiler is available in this environment, and Roblox Delta runtime/performance has not yet been tested.
