@@ -4137,6 +4137,34 @@ local okMonster, errMonster = pcall(function()
       self:SetState("OFF", "stop")
       monsterLastMoveAt = 0
     end
+    -- Fly is owned only during a confirmed boss target phase.
+    local monsterBossFlyOwned = false
+    local monsterBossFlyCharacter = nil
+    local function setMonsterBossFly(enabled, character)
+        local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
+        local remote = folder and folder:FindFirstChild("SetFlying")
+        if not remote or not remote:IsA("RemoteEvent") then return false end
+        if enabled then
+            if not character then return false end
+            if monsterBossFlyOwned and monsterBossFlyCharacter == character then return true end
+            local ok = pcall(function() remote:FireServer(true) end)
+            if ok then
+                monsterBossFlyOwned = true
+                monsterBossFlyCharacter = character
+                print("[TAYJAY MONSTER] Fly ON: boss engagement")
+                return true
+            end
+            return false
+        end
+        if monsterBossFlyOwned then
+            -- Only turn Fly off if this Monster controller explicitly turned it on.
+            pcall(function() remote:FireServer(false) end)
+            print("[TAYJAY MONSTER] Fly OFF: boss engagement ended")
+        end
+        monsterBossFlyOwned = false
+        monsterBossFlyCharacter = nil
+        return true
+    end
     -- วางตัวละครบนเป้าหมายแบบ soft-move (anti-kick)
     local function monsterGlueStep(dt)
       if not states.MonsterWarp then return end
@@ -4226,6 +4254,7 @@ local okMonster, errMonster = pcall(function()
             end
             return
         end
+        setMonsterBossFly(false, LocalPlayer.Character)
         states.MonsterWarp = false
         local speedCharacter = monsterSpeedCharacter
         local speedHumanoid = speedCharacter and speedCharacter:FindFirstChildOfClass("Humanoid")
@@ -4669,20 +4698,6 @@ local okMonster, errMonster = pcall(function()
             task.wait(0.05)
         end
     end)
-    local monsterFlyRequestedCharacter = nil
-    local function requestMonsterFlyForMonster(character)
-        if not character or monsterFlyRequestedCharacter == character then return false end
-        local folder = ReplicatedStorage:FindFirstChild("AntRemotes")
-        local remote = folder and folder:FindFirstChild("SetFlying")
-        if not remote or not remote:IsA("RemoteEvent") then return false end
-        local ok = pcall(function() remote:FireServer(true) end)
-        if ok then
-            monsterFlyRequestedCharacter = character
-            print("[TAYJAY MONSTER] Fly requested once via SetFlying(true)")
-            return true
-        end
-        return false
-    end
     local function startMonsterWarp()
         if states.MonsterWarp then
             stopMonsterWarp(true)
@@ -4717,8 +4732,6 @@ local okMonster, errMonster = pcall(function()
             return
         end
         monsterSpeedCharacter = character
-        -- Request the game's Fly state once when Monster starts; never spam per frame.
-        requestMonsterFlyForMonster(character)
         states.MonsterWarp = true
         monsterHome = root.CFrame
         monsterOwner = character
@@ -5087,9 +5100,16 @@ trackConnection(orbitBtn.Activated:Connect(function()
             if monsterResumeGeneration == myGeneration then monsterResumeLatched = false end
         end)
     end))
-    -- Single movement writer: Heartbeat only. Binding the same glue step to
-    -- PreRender as well caused two movement updates per frame on some devices.
-    trackConnection(RunService.Heartbeat:Connect(monsterGlueStep))
+    -- Single movement writer at 30 Hz: avoids duplicate frame writers and
+    -- reduces repeated joystick/position work on Android tablets.
+    local monsterGlueAccumulator = 0
+    trackConnection(RunService.Heartbeat:Connect(function(dt)
+        monsterGlueAccumulator = monsterGlueAccumulator + dt
+        if monsterGlueAccumulator < (1 / 30) then return end
+        local stepDt = math.min(monsterGlueAccumulator, 0.1)
+        monsterGlueAccumulator = 0
+        monsterGlueStep(stepDt)
+    end))
     -- trackConnection(RunService.Stepped:Connect(monsterNoclipStep)) -- removed: no monster noclip
     -- Throttled scan/follow loop: no per-frame Workspace:GetDescendants() calls.
     task.spawn(function()
