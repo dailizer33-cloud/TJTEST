@@ -3469,28 +3469,32 @@ local okMonster, errMonster = pcall(function()
             math.abs(right.Z) * half.X + math.abs(up.Z) * half.Y + math.abs(look.Z) * half.Z
         )
     end
+    -- Geometry test hoisted out of the loop: the old form allocated a fresh
+    -- closure for every zone part on every sample point (up to 18 points per
+    -- path check), which was the bulk of the garbage created each second.
+    local function monsterZoneEntryContains(entry, part, position)
+        local cf, size = part.CFrame, part.Size
+        if entry.cframe ~= cf or entry.size ~= size or not entry.extents then
+            updateMonsterZoneBounds(entry, part)
+        end
+        local offset = position - entry.center
+        local extents = entry.extents
+        if math.abs(offset.X) <= extents.X
+            and math.abs(offset.Y) <= extents.Y
+            and math.abs(offset.Z) <= extents.Z then
+            local localPosition = entry.cframe:PointToObjectSpace(position)
+            local half = entry.half
+            return math.abs(localPosition.X) <= half.X
+                and math.abs(localPosition.Y) <= half.Y
+                and math.abs(localPosition.Z) <= half.Z
+        end
+        return false
+    end
     local function monsterPointInsideForbiddenZone(position)
         for _, entry in ipairs(monsterForbiddenZoneParts) do
             local part = entry and entry.part
             if part and part.Parent then
-                local inside = false
-                local ok = pcall(function()
-                    local cf, size = part.CFrame, part.Size
-                    if entry.cframe ~= cf or entry.size ~= size or not entry.extents then
-                        updateMonsterZoneBounds(entry, part)
-                    end
-                    local offset = position - entry.center
-                    local extents = entry.extents
-                    if math.abs(offset.X) <= extents.X
-                        and math.abs(offset.Y) <= extents.Y
-                        and math.abs(offset.Z) <= extents.Z then
-                        local localPosition = entry.cframe:PointToObjectSpace(position)
-                        local half = entry.half
-                        inside = math.abs(localPosition.X) <= half.X
-                            and math.abs(localPosition.Y) <= half.Y
-                            and math.abs(localPosition.Z) <= half.Z
-                    end
-                end)
+                local ok, inside = pcall(monsterZoneEntryContains, entry, part, position)
                 if not ok then return true end -- fail closed if cached zone geometry cannot be read
                 if inside then return true end
             end
@@ -3681,7 +3685,9 @@ local okMonster, errMonster = pcall(function()
     local monsterGroupCounts = { Monster = 0, NPC = 0 }
     local function scanMonsterModels()
         local playerCharacters = {}
-        monsterForbiddenZoneMarkerCache = setmetatable({}, { __mode = "k" })
+        -- Cache kept across scans: markers are static, and weak keys drop
+        -- destroyed instances. Rebuilding it every scan re-probed every
+        -- BasePart of the world for attributes and tags on every pass.
         for _, player in ipairs(Players:GetPlayers()) do
             if player.Character then playerCharacters[player.Character] = true end
         end
@@ -5264,8 +5270,10 @@ trackConnection(RunService.RenderStepped:Connect(function()
             TJ.Main.State.originalWalkSpeed = hum.WalkSpeed
             TJ.Main.originalWalkSpeed = TJ.Main.State.originalWalkSpeed
         end
-        ResourceManager:RecordWrite("Speed", "WalkSpeed")
-        hum.WalkSpeed = config.WalkSpeed
+        if hum.WalkSpeed ~= config.WalkSpeed then
+            ResourceManager:RecordWrite("Speed", "WalkSpeed")
+            hum.WalkSpeed = config.WalkSpeed
+        end
     end
 end))
 trackConnection(UserInputService.JumpRequest:Connect(function()
@@ -5292,8 +5300,13 @@ TJ.Main.SetNoclip = function(enabled)
     end
 end
 registerUiSync("Noclip", TJ.Main.SetNoclip)
-trackConnection(RunService.Stepped:Connect(function()
-    if states.Noclip then TJ.Main.SetNoclip(true) end
+-- Noclip used to rewrite CanCollide on every part 60x per second while on.
+-- Reapply on spawn and when parts are added instead.
+trackConnection(LocalPlayer.CharacterAdded:Connect(function(char)
+    if states.Noclip then task.defer(TJ.Main.SetNoclip, true) end
+    char.DescendantAdded:Connect(function()
+        if states.Noclip then TJ.Main.SetNoclip(true) end
+    end)
 end))
 trackConnection(LocalPlayer.CharacterAdded:Connect(function()
     table.clear(noclipCache)
