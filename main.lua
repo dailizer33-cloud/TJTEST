@@ -4252,6 +4252,56 @@ local okMonster, errMonster = pcall(function()
       monsterSoftApply(myRoot, destination, character, target.model, dt, aerial, allowWarp)
       monsterLastRoot = targetRoot
     end
+    local monsterShiftLockActive = false
+    local monsterShiftLockCharacter = nil
+    local monsterShiftLockSavedCameraOffset = nil
+    local monsterShiftLockSavedMouseBehavior = nil
+    local monsterShiftLockSavedMouseIcon = nil
+    local function setMonsterShiftLock(enabled, character)
+        if enabled then
+            if monsterShiftLockActive then return true end
+            character = character or LocalPlayer.Character
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            monsterShiftLockCharacter = character
+            if humanoid then
+                monsterShiftLockSavedCameraOffset = humanoid.CameraOffset
+                if UserInputService.TouchEnabled then
+                    -- Mobile shoulder-camera equivalent; no per-frame camera loop.
+                    humanoid.CameraOffset = Vector3.new(1.5, 0, 0)
+                end
+            end
+            if not UserInputService.TouchEnabled then
+                monsterShiftLockSavedMouseBehavior = UserInputService.MouseBehavior
+                monsterShiftLockSavedMouseIcon = UserInputService.MouseIconEnabled
+                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+                UserInputService.MouseIconEnabled = false
+            end
+            monsterShiftLockActive = true
+            return true
+        end
+        if not monsterShiftLockActive then return true end
+        local savedCharacter = monsterShiftLockCharacter
+        local humanoid = savedCharacter and savedCharacter:FindFirstChildOfClass("Humanoid")
+        if humanoid and monsterShiftLockSavedCameraOffset ~= nil then
+            pcall(function() humanoid.CameraOffset = monsterShiftLockSavedCameraOffset end)
+        end
+        if not UserInputService.TouchEnabled then
+            pcall(function()
+                if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                    UserInputService.MouseBehavior = monsterShiftLockSavedMouseBehavior or Enum.MouseBehavior.Default
+                end
+                if monsterShiftLockSavedMouseIcon ~= nil then
+                    UserInputService.MouseIconEnabled = monsterShiftLockSavedMouseIcon
+                end
+            end)
+        end
+        monsterShiftLockActive = false
+        monsterShiftLockCharacter = nil
+        monsterShiftLockSavedCameraOffset = nil
+        monsterShiftLockSavedMouseBehavior = nil
+        monsterShiftLockSavedMouseIcon = nil
+        return true
+    end
     stopMonsterWarp = function(returnHome)
         if not states.MonsterWarp and not monsterWarpWasOn then
             if _tjMovementController then
@@ -4262,6 +4312,7 @@ local okMonster, errMonster = pcall(function()
             return
         end
         setMonsterBossFly(false, LocalPlayer.Character)
+        setMonsterShiftLock(false)
         states.MonsterWarp = false
         local speedCharacter = monsterSpeedCharacter
         local speedHumanoid = speedCharacter and speedCharacter:FindFirstChildOfClass("Humanoid")
@@ -4739,6 +4790,7 @@ local okMonster, errMonster = pcall(function()
             return
         end
         monsterSpeedCharacter = character
+        setMonsterShiftLock(true, character)
         states.MonsterWarp = true
         monsterHome = root.CFrame
         monsterOwner = character
